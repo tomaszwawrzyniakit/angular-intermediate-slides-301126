@@ -1,0 +1,274 @@
+/* Wspólne style prezentacji "Angular Developer (Intermediate): Modern Angular".
+   Bazują na motywie reveal.js "black" + kolorach z common/img/shapes. */
+
+:root {
+  --brand: #0070ad;
+  --brand-light: #12abdb;
+  --accent: #dd0031; /* Angular red */
+  --ok: #2ea44f;
+  --muted: #a9b4c2;
+}
+
+.reveal *,
+.reveal *::before,
+.reveal *::after {
+  box-sizing: border-box;
+}
+
+.reveal {
+  font-family: 'Ubuntu', 'Source Sans Pro', Helvetica, sans-serif;
+  font-size: 34px;
+}
+
+.reveal h1,
+.reveal h2,
+.reveal h3 {
+  font-family: 'Ubuntu', 'Source Sans Pro', Helvetica, sans-serif;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.reveal h2 {
+  font-size: 1.6em;
+  margin-bottom: 0.5em;
+}
+
+.reveal h3 {
+  font-size: 1.1em;
+  color: var(--brand-light);
+}
+
+.reveal .slides section {
+  text-align: left;
+}
+
+.reveal .slides section.title,
+.reveal .slides section.center {
+  text-align: center;
+}
+
+.reveal ul,
+.reveal ol {
+  display: block;
+  margin-left: 1.2em;
+}
+
+.reveal li {
+  margin: 0.25em 0;
+}
+
+.reveal small,
+.reveal .muted {
+  color: var(--muted);
+}
+
+.reveal .credits {
+  color: #d6e6f3;
+  font-size: 0.6em;
+}
+
+.reveal .white {
+  color: #fff;
+}
+
+.reveal .brand {
+  color: var(--brand-light);
+}
+
+.reveal .accent {
+  color: var(--accent);
+}
+
+.reveal .ok {
+  color: var(--ok);
+}
+
+/* ---------- kod ---------- */
+
+.reveal pre {
+  width: 100%;
+  font-size: 0.56em;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  border-radius: 6px;
+}
+
+.reveal pre.small {
+  font-size: 0.46em;
+}
+
+.reveal pre code {
+  max-height: 560px;
+  padding: 0.6em 0.8em;
+  border-radius: 6px;
+}
+
+.reveal pre.tall code {
+  max-height: 640px;
+}
+
+.reveal code {
+  font-family: 'JetBrains Mono', 'Fira Code', Menlo, Consolas, monospace;
+}
+
+.reveal :not(pre) > code {
+  color: #ffd479;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 0 0.2em;
+  border-radius: 4px;
+}
+
+/* nazwa pliku nad blokiem kodu */
+.reveal .file {
+  display: inline-block;
+  font-family: 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 0.45em;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 4px 4px 0 0;
+  padding: 0.15em 0.6em;
+  margin: 0.4em 0 -0.7em;
+}
+
+/* ---------- układ ---------- */
+
+.reveal .cols {
+  display: flex;
+  gap: 1.2em;
+  align-items: flex-start;
+}
+
+.reveal .cols > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.reveal .box {
+  background: rgba(255, 255, 255, 0.06);
+  border-left: 4px solid var(--brand-light);
+  border-radius: 6px;
+  padding: 0.5em 0.8em;
+  font-size: 0.75em;
+}
+
+.reveal .box.warn {
+  border-left-color: #f0ad4e;
+}
+
+.reveal .box.bad {
+  border-left-color: var(--accent);
+}
+
+.reveal .box.good {
+  border-left-color: var(--ok);
+}
+
+.reveal .box p {
+  margin: 0.2em 0;
+}
+
+.reveal .box ul {
+  margin-top: 0.2em;
+}
+
+.reveal .tag {
+  display: inline-block;
+  font-size: 0.5em;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.15em 0.5em;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  vertical-align: middle;
+}
+
+.reveal .tag.v {
+  background: var(--accent);
+}
+
+.reveal table {
+  font-size: 0.6em;
+}
+
+.reveal table th {
+  color: var(--brand-light);
+}
+
+/* ---------- agenda ---------- */
+
+.reveal .agenda {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.85em;
+}
+
+.reveal .agenda li {
+  margin: 0.35em 0;
+}
+
+.reveal .agenda a {
+  color: #fff;
+}
+
+.reveal .agenda a:hover {
+  color: var(--brand-light);
+}
+
+.reveal .agenda .num {
+  display: inline-block;
+  width: 2.2em;
+  color: var(--brand-light);
+  font-weight: bold;
+}
+
+.reveal .agenda .sub {
+  display: block;
+  margin-left: 2.6em;
+  font-size: 0.55em;
+  color: var(--muted);
+}
+
+/* ---------- oś czasu wersji ---------- */
+
+.reveal .timeline {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.6em;
+  font-size: 0.5em;
+}
+
+.reveal .timeline > div {
+  min-width: 0;
+  overflow-wrap: break-word;
+  background: rgba(255, 255, 255, 0.06);
+  border-top: 4px solid var(--accent);
+  border-radius: 6px;
+  padding: 0.5em 0.7em;
+}
+
+.reveal .timeline h4 {
+  margin: 0 0 0.3em;
+  font-size: 1.4em;
+  color: #fff;
+  text-transform: none;
+}
+
+.reveal .timeline ul {
+  margin: 0 0 0 1em;
+}
+
+.reveal .result {
+  font-size: 0.7em;
+  border-left: 4px solid var(--ok);
+  padding-left: 0.6em;
+  margin-top: 1em;
+}
+
+.reveal img.logo {
+  border: 0;
+  box-shadow: none;
+  background: none;
+  margin: 0;
+}
