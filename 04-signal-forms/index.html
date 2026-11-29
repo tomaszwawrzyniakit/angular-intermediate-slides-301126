@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <title>04 · Formularze w Modern Angular</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <link rel="icon" href="../common/img/favicon.ico" />
+    <link href="https://fonts.googleapis.com/css?family=Ubuntu:400,700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/dist/reveal.css" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/dist/theme/black.css" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/plugin/highlight/monokai.css" />
+    <link rel="stylesheet" href="../common/css/common.css" />
+  </head>
+  <body data-root="..">
+    <div class="reveal">
+      <div class="slides">
+        <section class="title">
+          <p class="tag">Moduł 04</p>
+          <h2>Formularze w Modern Angular</h2>
+          <p class="credits">Signal Forms · walidacja · formularze złożone · dynamiczne sekcje · formularze wieloetapowe · własne walidatory</p>
+        </section>
+
+        <section>
+          <h2>Signal Forms</h2>
+          <div class="cols">
+            <div style="font-size: 0.7em">
+              <ul>
+                <li>pakiet <code>@angular/forms/signals</code>, stabilny od v22</li>
+                <li><strong>model to sygnał</strong>, formularz go opakowuje (nie kopiuje)</li>
+                <li>pełne typowanie: <code>form.contact.email</code></li>
+                <li>walidacja w <strong>schemacie</strong>, nie w szablonie</li>
+                <li>stan pola to sygnały: <code>valid()</code>, <code>touched()</code>, <code>errors()</code>…</li>
+              </ul>
+            </div>
+            <div>
+              <table>
+                <thead><tr><th>Reactive Forms</th><th>Signal Forms</th></tr></thead>
+                <tbody>
+                  <tr><td><code>FormGroup</code> / <code>FormControl</code></td><td><code>form(signal(model))</code></td></tr>
+                  <tr><td><code>Validators.required</code></td><td><code>required(path)</code> w schemacie</td></tr>
+                  <tr><td><code>[formControl]</code></td><td><code>[formField]</code></td></tr>
+                  <tr><td><code>valueChanges</code></td><td><code>model()</code> / <code>computed()</code></td></tr>
+                  <tr><td><code>FormArray</code></td><td>tablica w modelu + <code>applyEach</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== model + form ===================== -->
+
+        <section>
+          <h2>Model formularza</h2>
+          <span class="file">features/tickets/new-ticket/ticket-form.ts</span>
+          <pre class="tall"><code class="language-typescript" data-trim data-line-numbers="1-7|8-13|14-21"><script type="text/template">
+/** The form model: one nested object per wizard step. */
+export interface TicketDraft {
+  basics: {
+    title: string;
+    description: string;
+    priority: TicketPriority;
+  };
+  reporter: {
+    name: string;
+    email: string;
+    phone: string;
+    preferredChannel: 'email' | 'phone';
+  };
+  impact: {
+    serviceDown: boolean;
+    affectedUsers: number;
+    services: string[]; // dynamic list: the user adds/removes rows
+    workaroundAvailable: boolean;
+    workaround: string;
+  };
+}
+          </script></code></pre>
+        </section>
+
+        <section>
+          <h2>form(): model + schemat + submission</h2>
+          <span class="file">features/tickets/new-ticket/new-ticket.ts</span>
+          <pre class="tall"><code class="language-typescript" data-trim data-line-numbers="1-2|4|5-7|8-23"><script type="text/template">
+// The model is a plain signal: the form reads AND writes it.
+private readonly draft = signal<TicketDraft>(structuredClone(EMPTY_DRAFT));
+
+protected readonly form = form(this.draft, ticketDraftSchema, {
+  submission: {
+    // Runs only when the whole form is valid.
+    action: async (root) => {
+      const { basics } = root().value();
+      try {
+        const ticket = await firstValueFrom(this.api.create(basics));
+        this.store.added(ticket);
+        this.saved.set(true); // let the canDeactivate guard pass
+        await this.router.navigate(['/tickets', ticket.id]);
+        return undefined;
+      } catch (e) {
+        if (e instanceof HttpErrorResponse && e.status === 422) {
+          // server validation: the error lands on the title field
+          return { fieldTree: root.basics.title, kind: 'server', message: e.error.errors[0].message };
+        }
+        throw e;
+      }
+    },
+  },
+});
+          </script></code></pre>
+          <p style="font-size: 0.6em">Reguły w osobnym <code>schema()</code> (<code>ticket-form.ts</code>), komponent tylko renderuje. Schemat testujemy bez komponentu.</p>
+        </section>
+
+        <section>
+          <h2>Szablon: [formRoot] i [formField]</h2>
+          <pre><code class="language-html" data-trim data-line-numbers="1|2-5|6-10|12-14"><script type="text/template">
+<form [formRoot]="form" class="card">
+  <label class="form-label" for="title">Title</label>
+  <input id="title" class="form-control" [formField]="form.basics.title" />
+  <app-field-errors [field]="form.basics.title()" />
+
+  <select id="priority" class="form-select w-auto" [formField]="form.basics.priority">
+    <option value="low">Low</option>
+    <option value="medium">Medium</option>
+    <option value="high">High</option>
+  </select>
+
+  <button type="submit" class="btn btn-success" [disabled]="form().submitting()">
+    Create ticket
+  </button>
+</form>
+          </script></code></pre>
+          <p style="font-size: 0.6em"><code>form.basics.title</code> = pole (do bindowania), <code>form.basics.title()</code> = jego <code>FieldState</code>. Klasy <code>is-invalid</code> / <code>is-valid</code> dodaje <code>provideSignalFormsConfig</code>.</p>
+        </section>
+
+        <section>
+          <h2>FieldState: stan pola jako sygnały</h2>
+          <div class="cols">
+            <div>
+              <table>
+                <tbody>
+                  <tr><td><code>value()</code></td><td>wartość (zapisywalna)</td></tr>
+                  <tr><td><code>valid()</code> / <code>invalid()</code></td><td>wynik walidacji</td></tr>
+                  <tr><td><code>pending()</code></td><td>trwa walidacja async</td></tr>
+                  <tr><td><code>touched()</code> / <code>dirty()</code></td><td>interakcja użytkownika</td></tr>
+                  <tr><td><code>errors()</code></td><td>błędy tego pola</td></tr>
+                  <tr><td><code>hidden()</code> / <code>disabled()</code></td><td>logika ze schematu</td></tr>
+                  <tr><td><code>markAsTouched()</code></td><td>pokaż błędy całej gałęzi</td></tr>
+                  <tr><td><code>submitting()</code></td><td>trwa <code>action</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div>
+              <span class="file">new-ticket/field-errors.ts</span>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+@Component({
+  selector: 'app-field-errors',
+  template: `
+    @let f = field();
+    @if (f.pending()) {
+      <div class="form-text">
+        <span class="spinner-border spinner-border-sm"></span>
+        Checking…
+      </div>
+    } @else if (f.touched() && f.errors().length) {
+      <div class="invalid-feedback d-block">
+        {{ f.errors()[0].message }}
+      </div>
+    }
+  `,
+})
+export class FieldErrors {
+  readonly field = input.required<FieldState<unknown>>();
+}
+              </script></code></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== validation ===================== -->
+
+        <section>
+          <h2>Walidacja: wbudowana i warunkowa</h2>
+          <span class="file">new-ticket/ticket-form.ts</span>
+          <pre><code class="language-typescript" data-trim data-line-numbers="1-7|9-13|15-19"><script type="text/template">
+export const ticketDraftSchema = schema<TicketDraft>((t) => {
+  // 1) Built-in validators
+  required(t.basics.title, { message: 'Title is required.' });
+  minLength(t.basics.title, 5, { message: 'At least 5 characters.' });
+  maxLength(t.basics.title, 100, { message: 'At most 100 characters.' });
+  required(t.basics.description, { message: 'Describe the problem.' });
+  minLength(t.basics.description, 20, { message: 'At least 20 characters.' });
+
+  // 2) Conditional rule: the same validator, active only `when` the condition holds
+  minLength(t.basics.description, 50, {
+    message: 'High priority needs at least 50 characters.',
+    when: ({ valueOf }) => valueOf(t.basics.priority) === 'high',
+  });
+
+  // 4) Cross-field rule: phone is required only when it is the preferred channel
+  required(t.reporter.phone, {
+    message: 'Phone is required for phone contact.',
+    when: ({ valueOf }) => valueOf(t.reporter.preferredChannel) === 'phone',
+  });
+  // …
+});
+          </script></code></pre>
+          <p style="font-size: 0.6em"><code>t</code> to <strong>ścieżki</strong>, nie wartości. <code>valueOf(path)</code> czyta inne pole: reguła reaguje na zmianę obu.</p>
+        </section>
+
+        <section>
+          <h2>Własne walidatory</h2>
+          <span class="file">new-ticket/validators.ts</span>
+          <pre><code class="language-typescript" data-trim data-line-numbers="1|3-8|9-16"><script type="text/template">
+const PHONE = /^\+?[0-9 ]{9,15}$/;
+
+/**
+ * A reusable custom validator: a function that adds rules to a path.
+ * Use it in any schema like a built-in one: `phoneNumber(p.phone)`.
+ * Empty values pass – combine with required() when the field is mandatory.
+ */
+export function phoneNumber(
+  path: SchemaPath<string>,
+  message = 'Use digits only, e.g. +48 600 700 800.',
+) {
+  validate(path, ({ value }) =>
+    value() && !PHONE.test(value()) ? { kind: 'phoneNumber', message } : undefined,
+  );
+}
+          </script></code></pre>
+          <pre><code class="language-typescript" data-trim><script type="text/template">
+phoneNumber(t.reporter.phone); // 5) our own reusable validator
+          </script></code></pre>
+        </section>
+
+        <section>
+          <h2>Własne kontrolki: FormValueControl</h2>
+          <span class="file">features/tickets/assignee-picker.ts</span>
+          <pre><code class="language-typescript" data-trim data-line-numbers="1-4|6-8"><script type="text/template">
+export class AssigneePicker implements FormValueControl<string> {
+  // The only required member: a model() kept in sync with the bound field.
+  readonly value = model('');
+}
+
+// new-ticket.ts template: the custom control binds like a native input
+<app-assignee-picker [formField]="t.assignee" />
+          </script></code></pre>
+          <ul style="font-size: 0.6em">
+            <li>bez <code>ControlValueAccessor</code>: <code>value = model()</code> i gotowe; opcjonalnie <code>touched</code>, <code>disabled</code>, <code>errors</code>…</li>
+            <li>taka kontrolka działa też w Reactive Forms i template-driven, bez kodu kompatybilności</li>
+            <li>w drugą stronę: stare komponenty z <code>ControlValueAccessor</code> działają z <code>[formField]</code></li>
+            <li>v22: <code>minDate()</code> / <code>maxDate()</code> dla <code>type="date"</code>, <code>debounce(p.title, 'blur')</code></li>
+          </ul>
+          <aside class="notes">
+            Migracja z Reactive Forms nie musi być wielkim wybuchem: biblioteka kontrolek zostaje,
+            nowe formularze piszemy w Signal Forms.
+          </aside>
+        </section>
+
+        <section>
+          <h2>Reguła biznesowa między krokami</h2>
+          <span class="file">new-ticket/ticket-form.ts</span>
+          <pre><code class="language-typescript" data-trim><script type="text/template">
+// 7) Business rule spanning two steps: an outage for >100 users must be high priority
+validate(t.impact.affectedUsers, ({ value, valueOf }) =>
+  valueOf(t.impact.serviceDown) && value() > 100 && valueOf(t.basics.priority) !== 'high'
+    ? {
+        kind: 'priority',
+        message: 'An outage for more than 100 users must be high priority (step 1).',
+      }
+    : undefined,
+);
+          </script></code></pre>
+          <ul style="font-size: 0.6em">
+            <li>błąd = zwykły obiekt <code>{ kind, message }</code>, brak błędu = <code>undefined</code></li>
+            <li><code>validate()</code>: jedno pole · <code>validateTree()</code>: gałąź, błąd może wskazać dowolne pole</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2>Walidacja asynchroniczna: validateHttp()</h2>
+          <span class="file">new-ticket/ticket-form.ts</span>
+          <pre><code class="language-typescript" data-trim data-line-numbers="1-3|4-5|6-9|10"><script type="text/template">
+// 3) Async rule against the server (runs only when the sync rules pass).
+//    validateHttp builds an httpResource for us: debounce + cancellation included.
+validateHttp(t.basics.title, {
+  request: ({ value }) => `/api/tickets/title-check?title=${encodeURIComponent(value())}`,
+  debounce: 400,
+  onSuccess: (res: { duplicateOf: { id: number } | null }) =>
+    res.duplicateOf
+      ? { kind: 'duplicate', message: `Same title as ticket #${res.duplicateOf.id}.` }
+      : undefined,
+  onError: () => undefined, // the check is a hint – do not block the user if it fails
+});
+          </script></code></pre>
+          <p style="font-size: 0.6em">W trakcie: <code>pending()</code> = <code>true</code> („Checking…”). Ogólna wersja: <code>validateAsync()</code> z własnym <code>resource()</code>.</p>
+          <aside class="notes">Demo: wpisz "Payment gateway timeouts in production".</aside>
+        </section>
+
+        <!-- ===================== dynamic / complex ===================== -->
+
+        <section>
+          <h2>Dynamiczne sekcje: hidden()</h2>
+          <pre><code class="language-typescript" data-trim><script type="text/template">
+// 8) Conditional section: hidden fields are skipped by validation
+hidden(t.impact.workaround, { when: ({ valueOf }) => !valueOf(t.impact.workaroundAvailable) });
+required(t.impact.workaround, { message: 'Describe the workaround.' });
+minLength(t.impact.workaround, 20, { message: 'At least 20 characters.' });
+          </script></code></pre>
+          <pre><code class="language-html" data-trim><script type="text/template">
+<input id="wa" type="checkbox" class="form-check-input" [formField]="form.impact.workaroundAvailable" />
+<!-- hidden() in the schema switches the rules off; @if removes the control -->
+@if (!form.impact.workaround().hidden()) {
+  <textarea class="form-control" rows="2" [formField]="form.impact.workaround"></textarea>
+  <app-field-errors [field]="form.impact.workaround()" />
+}
+          </script></code></pre>
+          <p style="font-size: 0.6em">Ukryte pole nie blokuje wysłania. Podobnie: <code>disabled()</code>, <code>readonly()</code>, <code>applyWhen()</code>.</p>
+        </section>
+
+        <section>
+          <h2>Listy pól: applyEach()</h2>
+          <div class="cols">
+            <div>
+              <span class="file">ticket-form.ts</span>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+// model: services: { name: string }[]
+
+// 6) applyEach(): rules for every item,
+//    also for rows added later
+applyEach(t.impact.services, (service) =>
+  required(service.name, {
+    message: 'Name the service or remove the row.',
+  }),
+);
+              </script></code></pre>
+              <span class="file">new-ticket.ts</span>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+// Dynamic list = change the array in the model.
+addService(): void {
+  this.form.impact.services().value
+    .update((list) => [...list, { name: '' }]);
+}
+removeService(index: number): void {
+  this.form.impact.services().value
+    .update((list) => list.filter((_, i) => i !== index));
+}
+              </script></code></pre>
+            </div>
+            <div>
+              <pre class="small"><code class="language-html" data-trim><script type="text/template">
+@for (service of form.impact.services;
+      track service; let i = $index) {
+  <div class="input-group mb-2">
+    <input class="form-control"
+      [attr.aria-label]="'Service ' + (i + 1)"
+      [formField]="service.name" />
+    <button type="button"
+      class="btn btn-outline-danger"
+      aria-label="Remove service"
+      (click)="removeService(i)">
+      <i class="bi bi-x-lg"></i>
+    </button>
+  </div>
+  <app-field-errors [field]="service.name()" />
+}
+              </script></code></pre>
+              <div class="box warn">
+                <p>Pułapka: przy <code>string[]</code> stan pola (touched, błędy) zostaje <strong>przy indeksie</strong>. Po usunięciu wiersza „przeskakuje” na sąsiada. Lista obiektów + <code>track service</code> = stan idzie z wierszem.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2>Formularze złożone: schema() i apply()</h2>
+          <pre><code class="language-typescript" data-trim><script type="text/template">
+// A sub-schema can be reused for every object of the same shape:
+const contactSchema = schema<Contact>((c) => {
+  required(c.name);
+  email(c.email);
+});
+
+apply(t.reporter, contactSchema);
+applyWhen(t.reporter, ({ valueOf }) => valueOf(t.impact.serviceDown), contactSchema);
+          </script></code></pre>
+          <ul style="font-size: 0.6em">
+            <li>zagnieżdżony model = zagnieżdżone pola: <code>form.reporter.email</code></li>
+            <li>gałąź ma własny stan: <code>form.reporter().valid()</code>, <code>markAsTouched()</code></li>
+          </ul>
+        </section>
+
+        <section>
+          <h2>Formularz wieloetapowy</h2>
+          <span class="file">new-ticket/new-ticket.ts</span>
+          <pre class="tall"><code class="language-typescript" data-trim data-line-numbers="1-2|4-6|8-15"><script type="text/template">
+const STEPS = ['Problem', 'Reporter', 'Impact', 'Review'] as const;
+protected readonly step = signal(0);
+
+protected readonly currentStep = computed(
+  () => [this.form.basics, this.form.reporter, this.form.impact, this.form][this.step()],
+);
+
+/** Multi-step: only move on when the current step's sub-form is valid. */
+protected next(): void {
+  const current = this.currentStep();
+  current().markAsTouched(); // show all errors of this step
+  if (current().valid()) {
+    this.step.update((s) => s + 1);
+  }
+}
+          </script></code></pre>
+          <pre><code class="language-html" data-trim><script type="text/template">
+<!-- pending = an async rule (duplicate title) is still running: valid() is false then -->
+<button type="button" class="btn btn-primary ms-auto"
+        [disabled]="currentStep()().pending()" (click)="next()">Next</button>
+          </script></code></pre>
+          <p style="font-size: 0.58em">Krok = pod-obiekt modelu z własnym <code>valid()</code>. Pułapka: w trakcie walidacji async <code>valid()</code> i <code>invalid()</code> są <strong>oba</strong> <code>false</code>.</p>
+        </section>
+
+        <section>
+          <h2>Niezapisane zmiany: dirty() + guard</h2>
+          <div class="cols">
+            <div>
+              <span class="file">new-ticket/new-ticket.ts</span>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+private readonly saved = signal(false);
+
+/** dirty() = the user changed something. */
+readonly hasUnsavedChanges = computed(
+  () => this.form().dirty() && !this.saved(),
+);
+
+// w submission.action, przed navigate:
+this.saved.set(true);
+              </script></code></pre>
+            </div>
+            <div>
+              <span class="file">tickets.routes.ts</span>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+// Functional guard: a plain function (inject() works inside).
+const confirmLeaveWizard: CanDeactivateFn<NewTicket> =
+  (wizard) =>
+    !wizard.hasUnsavedChanges() ||
+    confirm('Discard the new ticket?');
+
+{
+  path: 'new',
+  loadComponent: () => import('./new-ticket/new-ticket'),
+  canDeactivate: [confirmLeaveWizard],
+},
+              </script></code></pre>
+            </div>
+          </div>
+        </section>
+
+
+        <section>
+          <h2>Ćwiczenie</h2>
+          <ol style="font-size: 0.72em">
+            <li>Model <code>TicketDraft</code> i <code>form()</code> z <code>[formField]</code>.</li>
+            <li>Reguły: wbudowane, <code>when</code>, własny <code>phoneNumber()</code>, <code>validateHttp</code>.</li>
+            <li>Sekcja „workaround” z <code>hidden()</code>, lista usług z <code>applyEach()</code>.</li>
+            <li>Kreator 4 kroków: <code>next()</code> z <code>markAsTouched()</code> i <code>valid()</code>.</li>
+            <li>Walidacja serwerowa: 422 w <code>submission.action</code> (tytuł z „test”).</li>
+          </ol>
+          <p class="result">Rezultat: użytkownik może edytować, walidować i zapisywać dane.</p>
+        </section>
+
+        <section class="title">
+          <h2><a href="../03-data/index.html">← 03</a> · <a href="../index.html#/3">Agenda</a> · <a href="../05-templates/index.html">05 →</a></h2>
+        </section>
+      </div>
+    </div>
+    <script src="../reveal.js-4.3.1/dist/reveal.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/zoom/zoom.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/notes/notes.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/search/search.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/highlight/highlight.js"></script>
+    <script src="../common/js/deck.js"></script>
+  </body>
+</html>
