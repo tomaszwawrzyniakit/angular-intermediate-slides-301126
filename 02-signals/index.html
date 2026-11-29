@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <title>02 · Pierwsze ekrany z Angular Signals</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <link rel="icon" href="../common/img/favicon.ico" />
+    <link href="https://fonts.googleapis.com/css?family=Ubuntu:400,700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/dist/reveal.css" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/dist/theme/black.css" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/plugin/highlight/monokai.css" />
+    <link rel="stylesheet" href="../common/css/common.css" />
+  </head>
+  <body data-root="..">
+    <div class="reveal">
+      <div class="slides">
+        <section class="title">
+          <p class="tag">Moduł 02</p>
+          <h2>Pierwsze ekrany z Angular Signals</h2>
+          <p class="credits">signal() · computed() · effect() · linkedSignal() · inject() · input() · output() · model() · signal queries</p>
+        </section>
+
+        <section>
+          <h2>Czym jest sygnał?</h2>
+          <div class="cols">
+            <div style="font-size: 0.75em">
+              <ul>
+                <li>opakowanie na wartość, które <strong>wie, kto je czyta</strong></li>
+                <li>odczyt = wywołanie funkcji: <code>count()</code></li>
+                <li>zmiana wartości informuje tylko zależnych konsumentów</li>
+                <li>szablon jest konsumentem: Angular odświeża tylko te widoki, które czytały zmieniony sygnał</li>
+                <li>dzięki temu <strong>zoneless</strong> i <code>OnPush</code> mogą działać domyślnie</li>
+              </ul>
+            </div>
+            <div>
+              <pre><code class="language-typescript" data-trim data-line-numbers="1|3|4|5|7-8"><script type="text/template">
+import { signal, computed } from '@angular/core';
+
+const count = signal(0);        // WritableSignal<number>
+count.set(5);                   // nowa wartość
+count.update((c) => c + 1);     // na podstawie poprzedniej
+
+const double = computed(() => count() * 2);
+console.log(double());          // 12
+              </script></code></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== signal ===================== -->
+
+        <section>
+          <h2>signal(): lokalny stan komponentu</h2>
+          <span class="file">features/tickets/ticket-list/ticket-list.ts</span>
+          <pre><code class="language-typescript" data-trim data-line-numbers="1-3|5-14"><script type="text/template">
+// signal(): local UI state ("local state first").
+protected readonly query = signal('');
+protected readonly status = signal<StatusFilterValue>('all');
+
+// szablon
+<input
+  #search
+  type="search"
+  class="form-control form-control-sm w-auto"
+  placeholder="Filter…  (press /)"
+  [value]="query()"
+  (input)="query.set(search.value)"
+/>
+<app-status-filter [(value)]="status" />
+          </script></code></pre>
+          <div class="box warn">
+            <p>Nie mutujemy obiektów. Zawsze <code>set()</code> albo <code>update()</code> z <strong>nowym</strong> obiektem / tablicą.</p>
+          </div>
+        </section>
+
+        <!-- ===================== computed ===================== -->
+
+        <section>
+          <h2>computed(): stan pochodny</h2>
+          <span class="file">features/tickets/ticket-list/ticket-list.ts</span>
+          <pre class="tall"><code class="language-typescript" data-trim data-line-numbers="1-10|12-15|16-19"><script type="text/template">
+// computed(): recalculated only when query, status or tickets change.
+protected readonly filtered = computed(() => {
+  const q = this.query().trim().toLowerCase();
+  const status = this.status();
+  return this.store
+    .tickets()
+    .filter(
+      (t) => (status === 'all' || t.status === status) && t.title.toLowerCase().includes(q),
+    );
+});
+
+protected readonly pageCount = computed(() => Math.ceil(this.filtered().length / PAGE_SIZE));
+protected readonly pages = computed(() =>
+  Array.from({ length: this.pageCount() }, (_, i) => i + 1),
+);
+protected readonly pageTickets = computed(() => {
+  const start = (this.page() - 1) * PAGE_SIZE;
+  return this.filtered().slice(start, start + PAGE_SIZE);
+});
+          </script></code></pre>
+          <div class="box success">
+            <p>leniwy, memoizowany, tylko do odczytu</p>
+          </div>
+        </section>
+
+        <!-- ===================== linkedSignal ===================== -->
+
+        <section>
+          <h2>linkedSignal(): zapisywalny stan pochodny</h2>
+          <span class="file">features/tickets/ticket-list/ticket-list.ts</span>
+          <div class="cols">
+            <div class="box bad">
+              <p><strong>Przed</strong>: źródło = cała lista</p>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+page = linkedSignal({
+  source: this.filtered,
+  computation: (current, previous) => 1,
+});
+// klik "Start" na stronie 2 → nowa tablica
+// → nowe źródło → powrót na stronę 1 (!)
+              </script></code></pre>
+            </div>
+            <div class="box good">
+              <p><strong>Po</strong>: źródło = to, co ma resetować</p>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+page = linkedSignal({
+  source: (current, previous) => ({
+    query: this.query(),
+    status: this.status(),
+  }),
+  computation: () => 1,
+});
+              </script></code></pre>
+            </div>
+          </div>
+          <pre><code class="language-html" data-trim><script type="text/template">
+@for (p of pages(); track p) {
+  <li class="page-item" [class.active]="p === page()">
+    <button type="button" class="page-link" (click)="page.set(p)">{{ p }}</button>
+  </li>
+}
+          </script></code></pre>
+          <div class="box success">
+            <p>Wersja skrócona: <code>linkedSignal(() =&gt; { this.query(); this.status(); return 1; })</code></p>
+          </div>
+          <aside class="notes">Demo: strona 2 → zmień filtr → strona 1. Strona 2 → "Start" → zostajemy na 2.</aside>
+        </section>
+
+        <!-- ===================== effect ===================== -->
+
+        <section>
+          <h2>effect(): efekty uboczne</h2>
+          <span class="file">features/tickets/ticket-list.ts</span>
+          <pre class="tall"><code class="language-typescript" data-trim data-line-numbers="1-3|4-6|8-15"><script type="text/template">
+constructor() {
+  // localStorage exists only in the browser. afterNextRender() never runs on the server
+  // and runs after hydration, so server HTML and the first client render stay identical.
+  afterNextRender(() => {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
+    this.query.set(saved.query ?? '');
+    this.status.set(saved.status ?? 'all');
+
+    // effect(): a SIDE EFFECT (sync to the outside world), never to derive state.
+    effect(
+      () => localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ query: this.query(), status: this.status() }),
+      ),
+      { injector: this.injector },
+    );
+  });
+}
+          </script></code></pre>
+          <div class="cols">
+            <div class="box good"><p><strong>Tak</strong>: localStorage, logowanie, analityka, biblioteki spoza Angulara</p></div>
+            <div class="box bad"><p><strong>Nie</strong>: setowanie sygnałów w tym <code>computed()</code> / <code>linkedSignal()</code>.</p></div>
+          </div>
+          <aside class="notes">effect poza injection context (w callbacku) potrzebuje { injector }.</aside>
+        </section>
+
+        <section>
+          <h2>Który prymityw wybrać?</h2>
+          <table>
+            <thead>
+              <tr><th>Potrzebuję…</th><th>Używam</th><th>OpsBoard</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>wartości, którą zmienia użytkownik / angular</td><td><code>signal()</code></td><td>tekst filtra, status</td></tr>
+              <tr><td>wartości wyliczonej z innych sygnałów</td><td><code>computed()</code></td><td>lista, liczba stron</td></tr>
+              <tr><td>wyliczonej, ale nadpisywalnej</td><td><code>linkedSignal()</code></td><td>numer strony</td></tr>
+              <tr><td>danych async zależnych od sygnału</td><td><code>httpResource()</code></td><td>szczegóły ticketu</td></tr>
+              <tr><td>reakcji poza Angularem</td><td><code>effect()</code></td><td>localStorage</td></tr>
+              <tr><td>pracy po wyrenderowaniu</td><td><code>afterNextRender()</code></td><td>odczyt localStorage</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <!-- ===================== inject ===================== -->
+
+        <section>
+          <h2>inject() i @Service()</h2>
+          <span class="file">features/tickets/ticket-api.ts</span>
+          <pre><code class="language-typescript" data-trim data-line-numbers="1-3|5-7|9-15"><script type="text/template">
+/** Commands and one-off queries for /api/tickets. */
+@Service()
+export class TicketApi {
+  private readonly http = inject(HttpClient);
+
+  search(query: string): Observable<Ticket[]> {
+    return this.http.get<Ticket[]>('/api/tickets', { params: { q: query } });
+  }
+
+  create(draft: Pick<Ticket, 'title' | 'description' | 'priority'>): Observable<Ticket> {
+    return this.http.post<Ticket>('/api/tickets', draft);
+  }
+
+  update(id: number, changes: Partial<Pick<Ticket, 'status' | 'assignee'>>): Observable<Ticket> {
+    return this.http.patch<Ticket>(`/api/tickets/${id}`, changes);
+  }
+}
+          </script></code></pre>
+          <ul style="font-size: 0.6em">
+            <li><code>@Service()</code> (v22) = singleton, tree-shakable, zamiast <code>@Injectable({ providedIn: 'root' })</code></li>
+            <li><code>inject()</code> zamiast konstruktora; działa tylko w <strong>injection context</strong></li>
+          </ul>
+        </section>
+
+        <!-- ===================== input / output / model ===================== -->
+
+        <section>
+          <h2>Signal Inputs: input()</h2>
+          <span class="file">features/tickets/ticket-list/ticket-status-badge.ts</span>
+          <pre><code class="language-typescript" data-trim data-line-numbers="1-5|7-13|15-18"><script type="text/template">
+const LOOK: Record<TicketStatus, { label: string; css: string; icon: string }> = {
+  new: { label: 'New', css: 'text-bg-info', icon: 'bi-stars' },
+  progress: { label: 'In progress', css: 'text-bg-primary', icon: 'bi-arrow-repeat' },
+  done: { label: 'Done', css: 'text-bg-success', icon: 'bi-check2' },
+};
+
+@Component({
+  selector: 'app-ticket-status-badge',
+  template: `
+    <span class="badge rounded-pill {{ look().css }}">
+      <i class="bi {{ look().icon }}"></i> {{ look().label }}
+    </span>
+  `,
+})
+export class TicketStatusBadge {
+  readonly status = input.required<TicketStatus>();
+  protected readonly look = computed(() => LOOK[this.status()]);
+}
+          </script></code></pre>
+          <div class="box success">
+            <p>Użycie: <code>&lt;app-ticket-status-badge [status]="t.status" /&gt;</code>.</p>
+          </div>
+        </section>
+
+        <section>
+          <h2>Signal Outputs: output()</h2>
+          <span class="file">features/tickets/ticket-detail/ticket-row.ts</span>
+          <pre><code class="language-typescript" data-trim data-line-numbers="1-2|4-10|13-17"><script type="text/template">
+@Component({
+  selector: 'app-ticket-row',
+  template: `
+    @let t = ticket();
+    ...
+    @if (t.status !== 'done') {
+      <button type="button" class="btn btn-sm btn-outline-primary" (click)="advance.emit(t)">
+        {{ t.status === 'new' ? 'Start' : 'Resolve' }}
+      </button>
+    }
+  `,
+})
+export class TicketRow {
+  readonly ticket = input.required<Ticket>();
+  // The row does not change data itself: it tells the parent what the user wants.
+  readonly advance = output<Ticket>();
+}
+          </script></code></pre>
+          <pre><code class="language-html" data-trim><script type="text/template">
+<app-ticket-row [ticket]="ticket" (advance)="advance($event)" />
+          </script></code></pre>
+          <div class="box success">
+            <p><code>output()</code> to lekki emiter, nie sygnał. Interop: <code>outputFromObservable()</code>, <code>outputToObservable()</code>.</p>
+          </div>
+        </section>
+
+        <section>
+          <h2>Two-way binding: model()</h2>
+          <div class="cols">
+            <div>
+              <span class="file">features/tickets/ticket-list/status-filter.ts</span>
+              <pre><code class="language-typescript" data-trim data-line-numbers="4-11|14-17"><script type="text/template">
+@Component({
+  selector: 'app-status-filter',
+  template: `
+    @for (option of options; track option.value) {
+      <button type="button" class="btn btn-outline-secondary"
+        [class.active]="value() === option.value"
+        [attr.aria-pressed]="value() === option.value"
+        (click)="value.set(option.value)">
+        {{ option.label }}
+      </button>
+    }
+  `,
+})
+export class StatusFilter {
+  // model() = input + output in one (valueChange)
+  readonly value = model<StatusFilterValue>('all');
+}
+              </script></code></pre>
+            </div>
+            <div>
+              <span class="file">features/tickets/ticket-list/ticket-list.ts</span>
+              <pre><code class="language-html" data-trim><script type="text/template">
+<app-status-filter [(value)]="status" />
+              </script></code></pre>
+              <ul style="font-size: 0.6em">
+                <li>rodzic podaje <strong>sygnał</strong>, bez <code>()</code></li>
+                <li>komponent zapisuje przez <code>value.set()</code></li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== signal queries ===================== -->
+
+        <section>
+          <h2>Signal Queries</h2>
+          <span class="file">features/tickets/ticket-list/ticket-list.ts</span>
+          <pre class="tall"><code class="language-typescript" data-trim data-line-numbers="1-4|6-7|9-17|19-22"><script type="text/template">
+@Component({
+  selector: 'app-ticket-list',
+  host: { '(document:keydown)': 'focusSearchOnSlash($event)' },
+})
+export default class TicketList {
+  // viewChild(): signal query for an element of our own template.
+  private readonly searchInput = viewChild.required<ElementRef<HTMLInputElement>>('search');
+
+  /** GitHub-style shortcut: "/" focuses the filter box. */
+  protected focusSearchOnSlash(event: KeyboardEvent): void {
+    const typing =
+      event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+    if (event.key === '/' && !typing) {
+      event.preventDefault();
+      this.searchInput().nativeElement.focus();
+    }
+  }
+}
+// Other signal queries:
+//   items = viewChildren(TicketRow);                  // Signal<readonly TicketRow[]>
+//   header = contentChild(CardHeader);                // projected <ng-content>
+//   tabs = contentChildren(Tab, { descendants: true });
+          </script></code></pre>
+          <div class="box success">
+            <p>Zamiast <code>@ViewChild</code> + <code>ngAfterViewInit</code> -> <code>viewChild()</code></p>
+          </div>
+          <div class="box success">
+            <p>Zamiast <code>@HostListener</code> ->  <code>host: {}</code></p>
+          </div>
+        </section>
+
+        <section>
+          <h2>Dekoratory → funkcje</h2>
+          <table>
+            <thead>
+              <tr><th>Kiedyś</th><th>Dziś</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>@Input() status!: string</code></td><td><code>status = input.required&lt;string&gt;()</code></td></tr>
+              <tr><td><code>@Output() selected = new EventEmitter()</code></td><td><code>selected = output&lt;Ticket&gt;()</code></td></tr>
+              <tr><td><code>@Input() + @Output() xChange</code></td><td><code>x = model()</code></td></tr>
+              <tr><td><code>@ViewChild('ref') ref!: ElementRef</code></td><td><code>ref = viewChild.required('ref')</code></td></tr>
+              <tr><td><code>ngOnChanges</code></td><td><code>computed()</code> / <code>effect()</code></td></tr>
+              <tr><td><code>constructor(private http: HttpClient)</code></td><td><code>http = inject(HttpClient)</code></td></tr>
+            </tbody>
+          </table>
+          <p style="font-size: 0.6em">Migracje: <code>ng g @angular/core:signal-input-migration</code>, <code>output-migration</code>, <code>signal-queries-migration</code>, <code>inject</code></p>
+        </section>
+
+        <section>
+          <h2>Ćwiczenie</h2>
+          <ol style="font-size: 0.75em">
+            <li>Lista ticketów: filtr tekstowy na <code>signal()</code>, lista przez <code>computed()</code>.</li>
+            <li><code>TicketRow</code>: <code>input.required()</code> + <code>output()</code> „Start / Resolve”.</li>
+            <li><code>StatusFilter</code> z <code>model()</code> i <code>[(value)]</code>.</li>
+            <li>Stronicowanie: <code>page = linkedSignal(...)</code>, zmiana filtra wraca na stronę 1.</li>
+            <li>Filtry w <code>localStorage</code> przez <code>effect()</code> oraz <code>afterNextRender()</code></li>
+            <li>Skrót klawiaturowy <code>/</code> przez <code>viewChild</code>.</li>
+          </ol>
+          <p class="result">Rezultat: aplikacja ma działające widoki i lokalny stan oparty o Signals.</p>
+          <p class="result">Przydatne: 
+            <ul style="font-size: 0.75em">
+              <li><a href="https://angular.dev/guide/signals">https://angular.dev/guide/signals</a></li>
+              <li><a href="https://getbootstrap.com/docs/5.3/components/button-group/">https://getbootstrap.com/docs/5.3/components/button-group/</a></li>
+              <li><a href="https://getbootstrap.com/docs/5.3/components/badge/">https://getbootstrap.com/docs/5.3/components/badge/</a></li>
+              <li><a href="https://getbootstrap.com/docs/5.3/components/list-group/">https://getbootstrap.com/docs/5.3/components/list-group/</a></li>
+            </ul></p>
+        </section>
+
+        <section class="title">
+          <h2><a href="../01-modern-angular/index.html">← 01</a> · <a href="../index.html#/3">Agenda</a> · <a href="../03-data/index.html">03 →</a></h2>
+        </section>
+      </div>
+    </div>
+    <script src="../reveal.js-4.3.1/dist/reveal.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/zoom/zoom.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/notes/notes.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/search/search.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/highlight/highlight.js"></script>
+    <script src="../common/js/deck.js"></script>
+  </body>
+</html>
