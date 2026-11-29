@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <title>05 · Nowoczesne szablony i UX</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <link rel="icon" href="../common/img/favicon.ico" />
+    <link href="https://fonts.googleapis.com/css?family=Ubuntu:400,700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/dist/reveal.css" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/dist/theme/black.css" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/plugin/highlight/monokai.css" />
+    <link rel="stylesheet" href="../common/css/common.css" />
+  </head>
+  <body data-root="..">
+    <div class="reveal">
+      <div class="slides">
+        <section class="title">
+          <p class="tag">Moduł 05</p>
+          <h2>Nowoczesne szablony i UX</h2>
+          <p class="credits">@if · @for · @switch · @let · @defer · loading / empty / error states</p>
+        </section>
+
+        <section>
+          <h2>Built-in control flow</h2>
+          <div class="cols">
+            <div class="box bad">
+              <p><strong>Dyrektywy strukturalne</strong></p>
+              <pre><code class="language-html" data-trim><script type="text/template">
+<div *ngIf="loading; else list">…</div>
+<ng-template #list>
+  <li *ngFor="let t of tickets; trackBy: byId">
+    {{ t.title }}
+  </li>
+</ng-template>
+              </script></code></pre>
+              <p>wymagają importu <code>NgIf</code>, <code>NgFor</code> / <code>CommonModule</code></p>
+            </div>
+            <div class="box good">
+              <p><strong>Control flow</strong></p>
+              <pre><code class="language-html" data-trim><script type="text/template">
+@if (loading) {
+  <div>…</div>
+} @else {
+  @for (t of tickets; track t.id) {
+    <li>{{ t.title }}</li>
+  }
+}
+              </script></code></pre>
+              <p>wbudowane w kompilator, lepsze typowanie, szybsze <code>@for</code></p>
+            </div>
+          </div>
+          <p style="font-size: 0.6em">Migracja: <code>ng generate @angular/core:control-flow</code></p>
+        </section>
+
+        <!-- ===================== @if ===================== -->
+
+        <section>
+          <h2>@if / @else if / @else</h2>
+          <span class="file">features/tickets/ticket-list.ts</span>
+          <pre class="tall"><code class="language-html" data-trim data-line-numbers="1-8|9-14|15-19"><script type="text/template">
+@if (store.error()) {
+  <div class="alert alert-danger d-flex align-items-center gap-3" role="alert">
+    <i class="bi bi-exclamation-octagon"></i> Could not load tickets.
+    <button type="button" class="btn btn-sm btn-outline-danger ms-auto" (click)="store.reload()">
+      Retry
+    </button>
+  </div>
+} @else if (store.loading()) {
+  <div class="list-group mb-3 placeholder-glow" aria-busy="true">
+    @for (i of [1, 2, 3, 4, 5]; track i) {
+      <div class="list-group-item"><span class="placeholder col-8"></span></div>
+    }
+  </div>
+} @else {
+  <div class="list-group mb-3">
+    @for (ticket of pageTickets(); track ticket.id) { … }
+  </div>
+}
+          </script></code></pre>
+          <p style="font-size: 0.6em">Alias wyniku: <code>@if (ticket.error(); as error) { {{ error.message }} }</code></p>
+        </section>
+
+        <!-- ===================== @for ===================== -->
+
+        <section>
+          <h2>@for + @empty</h2>
+          <span class="file">features/tickets/ticket-list.ts</span>
+          <pre><code class="language-html" data-trim data-line-numbers="1-3|4-11"><script type="text/template">
+@for (ticket of pageTickets(); track ticket.id) {
+  <app-ticket-row [ticket]="ticket" (advance)="advance($event)" />
+} @empty {
+  <div class="list-group-item text-center text-body-secondary py-5">
+    <i class="bi bi-inbox fs-1 d-block"></i>
+    No tickets match the filters.
+    <button type="button" class="btn btn-link" (click)="clearFilters()">
+      Clear filters
+    </button>
+  </div>
+}
+          </script></code></pre>
+          <ul style="font-size: 0.6em">
+            <li><code>track</code> jest <strong>obowiązkowe</strong>: id encji; <code>$index</code> tylko dla list bez tożsamości (np. <code>services: string[]</code>)</li>
+            <li>zmienne: <code>$index</code>, <code>$count</code>, <code>$first</code>, <code>$last</code>, <code>$even</code>, <code>$odd</code>; alias: <code>let i = $index</code></li>
+          </ul>
+        </section>
+
+        <!-- ===================== @switch ===================== -->
+
+        <section>
+          <h2>@switch i exhaustive check</h2>
+          <span class="file">features/tickets/ticket-row.ts</span>
+          <pre><code class="language-html" data-trim data-line-numbers="1-11|12"><script type="text/template">
+<!-- @switch + "@default never" = exhaustive check: a new priority value is a compile error. -->
+@switch (t.priority) {
+  @case ('high') {
+    <span class="badge text-bg-danger">high</span>
+  }
+  @case ('medium') {
+    <span class="badge text-bg-warning">medium</span>
+  }
+  @case ('low') {
+    <span class="badge text-bg-secondary">low</span>
+  }
+  @default never;
+}
+          </script></code></pre>
+          <div class="box">
+            <p>Dodaj <code>'critical'</code> do <code>TicketPriority</code>: kompilator szablonów zgłosi brakujący <code>@case</code>.</p>
+            <p>Działa na zmiennych. Dla sygnału najpierw <code>@let t = ticket();</code></p>
+          </div>
+        </section>
+
+        <!-- ===================== @let ===================== -->
+
+        <section>
+          <h2>@let: zmienne w szablonie</h2>
+          <span class="file">features/tickets/ticket-row.ts</span>
+          <pre><code class="language-html" data-trim data-line-numbers="1|2-8"><script type="text/template">
+@let t = ticket();
+<span class="text-body-secondary small">#{{ t.id }}</span>
+<div class="flex-grow-1 overflow-hidden">
+  <a class="fw-semibold text-truncate d-block" [routerLink]="['/tickets', t.id]">
+    {{ t.title }}
+  </a>
+  <small class="text-body-secondary">{{ t.assignee ?? 'Unassigned' }}</small>
+</div>
+          </script></code></pre>
+          <ul style="font-size: 0.65em">
+            <li>tylko do odczytu, widoczne w bieżącym bloku i niżej</li>
+            <li>jeden odczyt sygnału zamiast wielu; zawężanie typów (<code>@switch</code>, <code>@if</code>)</li>
+            <li>zamiast <code>*ngIf="obs$ | async as value"</code></li>
+          </ul>
+        </section>
+
+        <!-- ===================== @defer ===================== -->
+
+        <section>
+          <h2>@defer: deferrable views</h2>
+          <div class="cols">
+            <div style="font-size: 0.7em">
+              <ul>
+                <li>komponenty z bloku trafiają do <strong>osobnego chunka</strong></li>
+                <li>ładowane dopiero po spełnieniu triggera</li>
+                <li>bloki: <code>@placeholder</code>, <code>@loading</code>, <code>@error</code></li>
+                <li>zależności w bloku muszą być standalone i nieużywane gdzie indziej w tym pliku</li>
+              </ul>
+            </div>
+            <div>
+              <table>
+                <thead><tr><th>Trigger</th><th>Kiedy</th></tr></thead>
+                <tbody>
+                  <tr><td><code>on idle</code></td><td>przeglądarka bezczynna (domyślny)</td></tr>
+                  <tr><td><code>on viewport</code></td><td>placeholder widoczny na ekranie</td></tr>
+                  <tr><td><code>on interaction</code></td><td>klik / klawisz</td></tr>
+                  <tr><td><code>on hover</code></td><td>najechanie myszą</td></tr>
+                  <tr><td><code>on timer(2s)</code></td><td>po czasie</td></tr>
+                  <tr><td><code>when cond()</code></td><td>warunek staje się prawdziwy</td></tr>
+                  <tr><td><code>prefetch on …</code></td><td>pobierz wcześniej, pokaż później</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2>@defer w OpsBoard</h2>
+          <span class="file">features/dashboard/dashboard.ts</span>
+          <pre class="tall"><code class="language-html" data-trim data-line-numbers="1-2|3-8|9-13|14-16"><script type="text/template">
+@defer (on viewport; hydrate on viewport) {
+  <app-status-chart [tickets]="vm.tickets" />
+} @placeholder (minimum 300ms) {
+  <div class="placeholder-glow">
+    <span class="placeholder col-12 mb-2"></span>
+    <span class="placeholder col-12 mb-2"></span>
+    <span class="placeholder col-12"></span>
+  </div>
+} @loading (after 100ms; minimum 300ms) {
+  <div class="spinner-border spinner-border-sm" role="status">
+    <span class="visually-hidden">Loading chart</span>
+  </div>
+} @error {
+  <div class="alert alert-warning mb-0">The chart could not be loaded.</div>
+}
+          </script></code></pre>
+          <aside class="notes">
+            Demo: DevTools → Network, osobny chunk status-chart po przewinięciu.
+            hydrate on viewport: z SSR HTML wykresu jest od razu, JS dopiero gdy widoczny.
+            Inne triggery: on interaction(button), on hover; prefetch on idle, when showAdvanced().
+          </aside>
+        </section>
+
+        <section>
+          <h2>injectAsync(): leniwy serwis (v22)</h2>
+          <span class="file">features/tickets/tickets.ts (przykład)</span>
+          <pre><code class="language-typescript" data-trim data-line-numbers="1-4|6-9"><script type="text/template">
+private readonly exporter = injectAsync(
+  () => import('./ticket-exporter').then((m) => m.TicketExporter),
+  { prefetch: onIdle }, // download the chunk when the browser is idle
+);
+
+async exportCsv() {
+  const exporter = await this.exporter(); // first call loads the chunk
+  exporter.download(this.filtered());
+}
+          </script></code></pre>
+          <ul style="font-size: 0.6em">
+            <li><code>@defer</code> dzieli <strong>szablon</strong>, <code>injectAsync()</code> dzieli <strong>logikę</strong> (np. ciężka biblioteka CSV/PDF)</li>
+            <li>serwis musi być auto-provided: <code>@Service()</code> lub <code>providedIn: 'root'</code></li>
+          </ul>
+        </section>
+
+        <!-- ===================== states ===================== -->
+
+        <section>
+          <h2>Loading, Empty i Error States</h2>
+          <table>
+            <thead><tr><th>Stan</th><th>Wzorzec</th><th>W OpsBoard</th></tr></thead>
+            <tbody>
+              <tr><td>Loading</td><td><code>placeholder-glow</code> (Bootstrap), <code>@defer … @placeholder</code>, spinner</td><td>lista, szczegóły, wykres, quick search</td></tr>
+              <tr><td>Empty</td><td><code>@for … @empty</code> + akcja</td><td>„No tickets match” + Clear filters, „Every high-priority ticket has an owner”</td></tr>
+              <tr><td>Error</td><td><code>@if (res.error())</code> + Retry, <code>@defer … @error</code></td><td>lista, szczegóły (404), wykres, search (500)</td></tr>
+            </tbody>
+          </table>
+          <div class="box good" style="margin-top: 0.8em">
+            <ul>
+              <li><code>role="status"</code> / <code>aria-busy</code>: czytniki ekranu wiedzą, że trwa ładowanie</li>
+              <li>empty state mówi <strong>dlaczego</strong> jest pusto, czasem to dobra wiadomość</li>
+              <li>error state ma <strong>akcję</strong> (Retry), nie tylko komunikat</li>
+            </ul>
+          </div>
+        </section>
+
+        <section>
+          <h2>Animacje: animate.enter / animate.leave</h2>
+          <div class="cols">
+            <div>
+              <span class="file">ticket list template</span>
+              <pre><code class="language-html" data-trim><script type="text/template">
+@for (ticket of pageTickets(); track ticket.id) {
+  <app-ticket-row
+    [ticket]="ticket"
+    animate.enter="row-enter"
+    animate.leave="row-leave"
+  />
+}
+              </script></code></pre>
+            </div>
+            <div>
+              <span class="file">styles</span>
+              <pre><code class="language-css" data-trim><script type="text/template">
+.row-enter { animation: fade-in 200ms ease-out; }
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+.row-leave {
+  opacity: 0;
+  transition: opacity 150ms ease-in;
+}
+              </script></code></pre>
+            </div>
+          </div>
+          <ul style="font-size: 0.6em">
+            <li>zwykły CSS, Angular tylko dodaje klasę i czeka na koniec animacji przed usunięciem</li>
+            <li><code>@angular/animations</code> jest <strong>deprecated od v20.2</strong>; mniejszy bundle, animacje na GPU</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2>Angular Aria: dostępność bez własnej logiki</h2>
+          <span class="file">features/tickets/assignee-picker.ts</span>
+          <pre class="tall"><code class="language-typescript" data-trim data-line-numbers="4-5|6-10|14|16-20"><script type="text/template">
+@Component({
+  imports: [Listbox, Option],
+  template: `
+    <ul ngListbox class="list-group" aria-label="Assignee" selectionMode="explicit"
+        [value]="selection()" (valueChange)="assignee.set($event[0])">
+      @for (person of team; track person) {
+        <li ngOption [value]="person" [label]="person"
+            class="list-group-item list-group-item-action"
+            [class.active]="person === assignee()">{{ person }}</li>
+      }
+    </ul>
+  `,
+})
+export class AssigneePicker {
+  readonly assignee = model<string>(); // [(assignee)] w rodzicu
+  protected readonly team = TEAM;
+  // listbox works with an array (multi-select); we have one person
+  protected readonly selection = computed(() => {
+    const person = this.assignee();
+    return person ? [person] : [];
+  });
+}
+          </script></code></pre>
+          <p style="font-size: 0.58em"><code>@angular/aria</code>: headless (role, focus, strzałki, Home/End, typeahead, Enter). Material daje wygląd, Aria tylko zachowanie: wygląd jest nasz (Bootstrap).</p>
+        </section>
+
+        <section>
+          <h2>Ćwiczenie</h2>
+          <ol style="font-size: 0.75em">
+            <li>Lista: <code>@for</code> z <code>track</code>, <code>@empty</code> z „Clear filters”, stany loading / error.</li>
+            <li>Badge priorytetu przez <code>@switch</code> z <code>@default never;</code>.</li>
+            <li>Dashboard: wykres w <code>@defer (on viewport)</code> z <code>@placeholder</code>, <code>@loading</code>, <code>@error</code>.</li>
+            <li>Picker osoby na <code>ngListbox</code>; przetestuj samą klawiaturą.</li>
+          </ol>
+          <p class="result">Rezultat: nowoczesny, responsywny i przyjazny interfejs użytkownika.</p>
+        </section>
+
+        <section class="title">
+          <h2><a href="../04-signal-forms/index.html">← 04</a> · <a href="../index.html#/3">Agenda</a> · <a href="../06-scaling/index.html">06 →</a></h2>
+        </section>
+      </div>
+    </div>
+    <script src="../reveal.js-4.3.1/dist/reveal.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/zoom/zoom.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/notes/notes.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/search/search.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/highlight/highlight.js"></script>
+    <script src="../common/js/deck.js"></script>
+  </body>
+</html>
