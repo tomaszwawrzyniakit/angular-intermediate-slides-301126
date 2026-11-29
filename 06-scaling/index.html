@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <title>06 · Skalowanie aplikacji Modern Angular</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <link rel="icon" href="../common/img/favicon.ico" />
+    <link href="https://fonts.googleapis.com/css?family=Ubuntu:400,700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/dist/reveal.css" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/dist/theme/black.css" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/plugin/highlight/monokai.css" />
+    <link rel="stylesheet" href="../common/css/common.css" />
+  </head>
+  <body data-root="..">
+    <div class="reveal">
+      <div class="slides">
+        <section class="title">
+          <p class="tag">Moduł 06</p>
+          <h2>Skalowanie aplikacji Modern Angular</h2>
+          <p class="credits">Local state first · Store · Signal Store · ViewModel · SSR i hydracja · diagnostyka · dobre praktyki</p>
+        </section>
+
+        <!-- ===================== state ===================== -->
+
+        <section>
+          <h2>Local State First</h2>
+          <div class="cols">
+            <div style="font-size: 0.7em">
+              <p>Stan trzymamy <strong>jak najbliżej</strong> miejsca użycia:</p>
+              <ol>
+                <li><strong>komponent</strong>: <code>signal()</code>, <code>computed()</code></li>
+                <li><strong>rodzic → dziecko</strong>: <code>input()</code> / <code>model()</code></li>
+                <li><strong>URL</strong>: id, filtry, które mają przetrwać odświeżenie</li>
+                <li><strong>feature store</strong>: kilka ekranów jednego feature'a</li>
+                <li><strong>globalny store</strong>: naprawdę globalne (user, uprawnienia)</li>
+              </ol>
+            </div>
+            <div class="box warn">
+              <p>Sygnał, że potrzebny jest store:</p>
+              <ul>
+                <li>te same dane w kilku niezależnych komponentach</li>
+                <li>zmiana w jednym miejscu musi być widoczna w innym</li>
+                <li>przekazywanie inputów przez 3+ poziomy</li>
+              </ul>
+              <p>W OpsBoard: filtry i strony zostają w <code>TicketList</code>. Do store'a trafia tylko kolekcja ticketów (lista, szczegóły, dashboard, kreator).</p>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2>Store Pattern: serwis z sygnałami</h2>
+          <span class="file">features/tickets/ticket-store.ts</span>
+          <pre class="tall small"><code class="language-typescript" data-trim data-line-numbers="1-5|7-11|13-16|18-29"><script type="text/template">
+// state → private resource · selectors → readonly + computed() · commands → methods
+@Service()
+export class TicketStore {
+  private readonly api = inject(TicketApi);
+  private readonly resource = httpResource<Ticket[]>(() => '/api/tickets', { defaultValue: [] });
+
+  // Selectors (read-only for the outside world)
+  // GOTCHA: in the error state value() THROWS – guard with hasValue()
+  readonly tickets = computed(() => (this.resource.hasValue() ? this.resource.value() : []));
+  readonly loading = computed(() => this.resource.isLoading() && !this.resource.hasValue());
+  readonly error = this.resource.error;
+
+  readonly openCount = computed(() => this.tickets().filter((t) => t.status !== 'done').length);
+  readonly unassignedHigh = computed(() =>
+    this.tickets().filter((t) => t.priority === 'high' && !t.assignee && t.status !== 'done'),
+  );
+
+  // Commands
+  reload(): void { this.resource.reload(); }
+
+  /** Optimistic update: the UI changes at once; if the server says no, we re-fetch the truth. */
+  update(id: number, changes: Partial<Pick<Ticket, 'status' | 'assignee'>>): void {
+    this.resource.value.update((list) => list.map((t) => (t.id === id ? { ...t, ...changes } : t)));
+    this.api.update(id, changes).subscribe({ error: () => this.reload() });
+  }
+
+  added(ticket: Ticket): void {
+    this.resource.value.update((list) => [...list, ticket]);
+  }
+}
+          </script></code></pre>
+        </section>
+
+        <section>
+          <h2>Użycie store'a</h2>
+          <div class="cols">
+            <div>
+              <span class="file">features/tickets/ticket-list.ts</span>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+protected readonly store = inject(TicketStore);
+
+protected advance(ticket: Ticket): void {
+  this.store.update(ticket.id, {
+    status: NEXT_STATUS[ticket.status],
+  });
+}
+              </script></code></pre>
+              <span class="file">new-ticket/new-ticket.ts</span>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+const ticket = await firstValueFrom(
+  this.api.create(basics),
+);
+this.store.added(ticket);
+              </script></code></pre>
+            </div>
+            <div>
+              <span class="file">features/dashboard/dashboard.ts</span>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+private readonly store = inject(TicketStore);
+
+// w vm:
+unassignedHigh: this.store.unassignedHigh(),
+kpis: [
+  { label: 'Open', icon: 'bi-inbox', css: '',
+    value: this.store.openCount() },
+  ...
+]
+              </script></code></pre>
+            </div>
+          </div>
+          <p style="font-size: 0.65em">„Start” na liście → dashboard przelicza KPI sam, bez eventów i subskrypcji.</p>
+        </section>
+
+        <section>
+          <h2>Ten sam store w NgRx Signal Store</h2>
+          <span class="file">ticket-store.ts (komentarz do porównania)</span>
+          <pre class="tall"><code class="language-typescript" data-trim data-line-numbers="1-3|4-6|7-12|13"><script type="text/template">
+export const TicketStore = signalStore(
+  { providedIn: 'root' },
+  withState({ tickets: [] as Ticket[], loading: false }),
+  withComputed(({ tickets }) => ({
+    openCount: computed(() => tickets().filter((t) => t.status !== 'done').length),
+  })),
+  withMethods((store, api = inject(TicketApi)) => ({
+    update(id: number, changes: Partial<Ticket>) {
+      patchState(store, { tickets: store.tickets().map((t) => (t.id === id ? { ...t, ...changes } : t)) });
+      api.update(id, changes).subscribe();
+    },
+  })),
+  withHooks({ onInit: (store) => { /* ...load tickets... */ } }),
+);
+          </script></code></pre>
+          <p style="font-size: 0.6em">Ten sam pomysł (state + computed + methods), więcej struktury i pluginy (entities, devtools, events). Warto, gdy wiele store'ów dzieli konwencje; dla jednego feature'a wystarczy <code>@Service</code>.</p>
+        </section>
+
+        <section>
+          <h2>Serwis z sygnałami czy Signal Store?</h2>
+          <table>
+            <thead><tr><th></th><th>Serwis + signals</th><th>NgRx Signal Store</th></tr></thead>
+            <tbody>
+              <tr><td>Zależności</td><td>brak</td><td><code>@ngrx/signals</code></td></tr>
+              <tr><td>Boilerplate</td><td>minimalny</td><td>mały, ale z konwencją</td></tr>
+              <tr><td>Struktura</td><td>dowolna</td><td><code>withState</code> / <code>withComputed</code> / <code>withMethods</code></td></tr>
+              <tr><td>Rozszerzenia</td><td>ręcznie</td><td>entities, devtools, własne <code>signalStoreFeature</code></td></tr>
+              <tr><td>Kiedy</td><td>mały / średni feature</td><td>wiele feature'ów, duży zespół</td></tr>
+            </tbody>
+          </table>
+          <div class="box" style="margin-top: 0.8em"><p>W obu przypadkach: komponent czyta sygnały, zmienia stan przez metody.</p></div>
+        </section>
+
+        <section>
+          <h2>ViewModel Pattern: computed()</h2>
+          <span class="file">features/dashboard/dashboard.ts</span>
+          <pre class="tall"><code class="language-typescript" data-trim data-line-numbers="1-2|3-5|6-14|17-22"><script type="text/template">
+// ViewModel pattern: ONE computed() with everything the template needs, already shaped for it.
+protected readonly vm = computed(() => {
+  const all = this.store.tickets();
+  const count = (predicate: (t: (typeof all)[number]) => boolean) => all.filter(predicate).length;
+  return {
+    ready: !this.store.loading(),
+    tickets: all,
+    unassignedHigh: this.store.unassignedHigh(),
+    kpis: [
+      { label: 'Open', icon: 'bi-inbox', css: '', value: this.store.openCount() },
+      { label: 'High priority', icon: 'bi-exclamation-triangle', css: 'text-danger',
+        value: count((t) => t.priority === 'high') },
+      // Done, Unassigned…
+    ],
+  };
+});
+
+// szablon
+@let vm = this.vm();
+@for (kpi of vm.kpis; track kpi.label) {
+  <div class="fs-2 fw-semibold {{ kpi.css }}">{{ vm.ready ? kpi.value : '–' }}</div>
+}
+          </script></code></pre>
+          <p style="font-size: 0.6em">Logika w klasie (łatwa do testu), szablon tylko wyświetla. Odpowiednik <code>combineLatest(...) | async as vm</code>.</p>
+        </section>
+
+        <!-- ===================== SSR ===================== -->
+
+        <section>
+          <h2>SSR i Hydration: hybrid rendering</h2>
+          <div class="cols">
+            <div style="font-size: 0.64em">
+              <ul>
+                <li><strong>SSR</strong>: serwer renderuje HTML, szybciej widać treść (LCP, SEO)</li>
+                <li><strong>Hydration</strong>: klient <em>przejmuje</em> istniejący DOM</li>
+                <li><strong>Incremental hydration</strong>: <code>@defer (hydrate on viewport)</code></li>
+                <li><strong>Event replay</strong>: kliknięcia przed hydracją są odtwarzane</li>
+                <li><strong>HTTP transfer cache</strong>: na <code>/tickets</code> przeglądarka nie wysyła <code>/api/tickets</code> (dane w <code>&lt;script id="ng-state"&gt;</code>)</li>
+              </ul>
+              <p>W v22 <code>provideClientHydration()</code> włącza to wszystko.</p>
+            </div>
+            <div>
+              <span class="file">app.routes.server.ts</span>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+// Hybrid rendering: each route picks
+// how its FIRST HTML is produced.
+export const serverRoutes: ServerRoute[] = [
+  {
+    // A form with no data and no SEO value: CSR.
+    path: 'tickets/new',
+    renderMode: RenderMode.Client,
+  },
+  {
+    // Live data that changes all the time: SSR.
+    path: '**',
+    renderMode: RenderMode.Server,
+  },
+  // Same page for everyone (/about, docs):
+  // RenderMode.Prerender = SSG at build time.
+  // Routes with params need getPrerenderParams().
+];
+              </script></code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2>Hydration mismatch: przykład</h2>
+          <span class="file">features/tickets/ticket-list.ts</span>
+          <div class="cols">
+            <div class="box bad">
+              <p><strong>Źle</strong>: serwer renderuje wszystkie tickety, przeglądarka od razu przefiltrowane</p>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+query = signal(
+  isPlatformBrowser(inject(PLATFORM_ID))
+    ? localStorage.getItem(...)
+    : '',
+);
+// → DOM differs → NG0500 in the console
+              </script></code></pre>
+            </div>
+            <div class="box good">
+              <p><strong>Dobrze</strong>: ten sam pierwszy render, zmiana po hydracji</p>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+query = signal('');
+
+constructor() {
+  // never runs on the server, runs after hydration
+  afterNextRender(() => {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
+    this.query.set(saved.query ?? '');
+  });
+}
+              </script></code></pre>
+            </div>
+          </div>
+          <ul style="font-size: 0.6em">
+            <li><code>localStorage</code>, <code>window</code>, <code>document</code>: tylko w przeglądarce</li>
+            <li><code>ngSkipHydration</code>: ostateczność dla komponentów, które ręcznie modyfikują DOM</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2>Zoneless</h2>
+          <div class="cols">
+            <div style="font-size: 0.7em">
+              <ul>
+                <li>domyślnie od v21, brak <code>zone.js</code> w bundlu</li>
+                <li>Angular odświeża widok, gdy:
+                  <ul>
+                    <li>zmieni się sygnał czytany w szablonie</li>
+                    <li>zajdzie zdarzenie z szablonu <code>(click)</code></li>
+                    <li><code>async</code> pipe dostanie wartość</li>
+                    <li>wywołamy <code>markForCheck()</code></li>
+                  </ul>
+                </li>
+                <li><code>setTimeout</code> + zwykłe pole klasy = <strong>brak odświeżenia</strong></li>
+              </ul>
+            </div>
+            <div>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+// nie zadziała w zoneless
+count = 0;
+ngOnInit() {
+  setTimeout(() => this.count++, 1000);
+}
+
+// działa
+count = signal(0);
+constructor() {
+  setTimeout(() => this.count.update((c) => c + 1), 1000);
+}
+              </script></code></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== diagnostics ===================== -->
+
+        <section>
+          <h2>Diagnostyka i analiza wydajności</h2>
+          <table>
+            <thead><tr><th>Narzędzie</th><th>Co pokazuje</th></tr></thead>
+            <tbody>
+              <tr><td>Angular DevTools → Components</td><td>drzewo komponentów, inputy, wartości sygnałów</td></tr>
+              <tr><td>Angular DevTools → Signal graph</td><td><code>query</code> → <code>filtered</code> → <code>page</code> → <code>pageTickets</code></td></tr>
+              <tr><td>Angular DevTools → hydracja</td><td>komponenty uwodnione / pominięte / z błędem</td></tr>
+              <tr><td>Angular DevTools → Profiler</td><td>klik „Start”: odświeżają się tylko komponenty czytające zmieniony sygnał</td></tr>
+              <tr><td>Chrome DevTools → Performance</td><td>ścieżka „Angular”: bootstrap, change detection, hydracja</td></tr>
+              <tr><td>Chrome DevTools → Network</td><td>lazy chunki (<code>loadComponent</code>, <code>@defer</code>), anulowane requesty</td></tr>
+              <tr><td><code>ng build --stats-json</code></td><td>esbuild Bundle Analyzer, budżety w <code>angular.json</code>, lazy chunki</td></tr>
+              <tr><td>Lighthouse / Web Vitals</td><td>LCP, INP, CLS po SSR</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2>Testy: Vitest + TestBed</h2>
+          <span class="file">features/tickets/ticket-detail.spec.ts</span>
+          <pre><code class="language-typescript" data-trim data-line-numbers="2-4|5-7|8-12"><script type="text/template">
+it('loads the ticket for the id input', async () => {
+  TestBed.configureTestingModule({
+    providers: [provideHttpClient(), provideHttpClientTesting()],
+  });
+  const fixture = TestBed.createComponent(TicketDetail);
+  fixture.componentRef.setInput('id', '7');
+  TestBed.tick();
+  TestBed.inject(HttpTestingController)
+    .expectOne('/api/tickets/7')
+    .flush({ id: 7, title: 'VPN down' });
+  await fixture.whenStable();
+  expect(fixture.nativeElement.querySelector('h1').textContent).toContain('VPN down');
+});
+          </script></code></pre>
+          <ul style="font-size: 0.6em">
+            <li><code>ng test</code> = Vitest (builder <code>@angular/build:unit-test</code>), domyślnie od v21; Karma nadal wspierana</li>
+            <li>zoneless: zamiast <code>fakeAsync</code> → <code>await fixture.whenStable()</code>, timery przez <code>vi.useFakeTimers()</code></li>
+            <li><code>setInput()</code> dla <code>input()</code>; <code>TestBed.tick()</code> uruchamia efekty i resource</li>
+          </ul>
+          <aside class="notes">
+            W repo: npm test, spec-i w features/tickets. Pułapka: whenStable() przed flush() czeka
+            na resource w nieskończoność, dlatego najpierw tick() i expectOne().
+          </aside>
+        </section>
+
+        <section>
+          <h2>Angular i narzędzia AI</h2>
+          <div class="cols">
+            <div>
+              <span class="file">.vscode/mcp.json</span>
+              <pre><code class="language-json" data-trim><script type="text/template">
+{
+  "servers": {
+    "angular-cli": {
+      "command": "npx",
+      "args": ["-y", "@angular/cli", "mcp"]
+    }
+  }
+}
+              </script></code></pre>
+              <pre><code class="language-bash" data-trim><script type="text/template">
+npx skills add https://github.com/angular/skills
+              </script></code></pre>
+            </div>
+            <div>
+              <ul style="font-size: 0.6em">
+                <li><strong>MCP server w CLI</strong>: agent czyta aktualną dokumentację (<code>search_documentation</code>), <code>get_best_practices</code>, uruchamia dev server i buildy</li>
+                <li><strong>Agent Skills</strong>: <code>angular-developer</code>, <code>angular-new-app</code></li>
+                <li><code>llms-full.txt</code>: dokumentacja dla modeli</li>
+                <li>v22: graf sygnałów i DI w Chrome DevTools, dostępny też dla agentów</li>
+                <li>WebMCP: aplikacja wystawia narzędzia agentom w przeglądarce (eksperymentalne)</li>
+              </ul>
+            </div>
+          </div>
+          <aside class="notes">
+            Sens dla zespołu: model z wiedzą sprzed roku podpowiada *ngIf i NgModule. MCP i skills
+            dają mu aktualne API i style guide.
+          </aside>
+        </section>
+
+        <section>
+          <h2>Pułapki z OpsBoard</h2>
+          <table>
+            <thead><tr><th>Pułapka</th><th>Objaw</th><th>Rozwiązanie</th></tr></thead>
+            <tbody>
+              <tr><td>kolejność tras</td><td><code>/tickets/new</code> otwiera ticket „new”</td><td><code>new</code> przed <code>:id</code></td></tr>
+              <tr><td>źródło <code>linkedSignal</code></td><td>„Start” na stronie 2 wraca na 1</td><td>źródło = kryteria filtra</td></tr>
+              <tr><td><code>value()</code> w stanie błędu</td><td>wyjątek w każdym <code>computed()</code></td><td>czytaj po <code>hasValue()</code></td></tr>
+              <tr><td><code>catchError</code> poza <code>switchMap</code></td><td>wyszukiwarka umiera po 1. błędzie</td><td><code>catchError</code> wewnątrz</td></tr>
+              <tr><td>async walidacja</td><td><code>valid()</code> i <code>invalid()</code> oba <code>false</code></td><td>blokuj na <code>pending()</code></td></tr>
+              <tr><td>lista <code>string[]</code> w formularzu</td><td>stan pola zostaje przy indeksie</td><td>lista obiektów, <code>track</code> po obiekcie</td></tr>
+              <tr><td><code>localStorage</code> w polu klasy</td><td>NG0500 hydration mismatch</td><td><code>afterNextRender</code></td></tr>
+            </tbody>
+          </table>
+          <aside class="notes">Commity "fix(...)" na gałęzi modern-angular to diffy przed/po dla każdej pułapki. Sekcja Pułapki w TRAINING.md.</aside>
+        </section>
+
+        <section>
+          <h2>Dobre praktyki Modern Angular</h2>
+          <div class="cols" style="font-size: 0.85em">
+            <div class="box good">
+              <ul>
+                <li>standalone, bez <code>standalone: true</code></li>
+                <li>lazy <code>loadComponent</code> per feature</li>
+                <li><code>input()</code>, <code>output()</code>, <code>model()</code>, signal queries</li>
+                <li>stan w sygnałach, pochodne w <code>computed()</code></li>
+                <li><code>effect()</code> tylko na efekty uboczne</li>
+                <li><code>resource()</code> / <code>httpResource()</code> do odczytu danych</li>
+              </ul>
+            </div>
+            <div class="box good">
+              <ul>
+                <li>RxJS tam, gdzie liczy się czas i anulowanie</li>
+                <li>Signal Forms dla nowych formularzy</li>
+                <li><code>@if</code> / <code>@for</code> / <code>@switch</code>, <code>@defer</code> dla ciężkich widoków</li>
+                <li><code>inject()</code> i <code>@Service()</code></li>
+                <li><code>class</code> / <code>style</code> bindings, <code>host: {}</code></li>
+                <li>local state first, store dopiero gdy potrzebny</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2>Ćwiczenie</h2>
+          <ol style="font-size: 0.72em">
+            <li>Wydziel <code>TicketStore</code>: lista, szczegóły i dashboard czytają z niego, kreator dodaje ticket.</li>
+            <li>Dashboard: jeden <code>vm = computed(...)</code> i <code>@let vm</code> w szablonie.</li>
+            <li><code>RenderMode.Client</code> dla <code>tickets/new</code>, sprawdź <code>ng-state</code> w źródle strony.</li>
+            <li>Wywołaj NG0500 (localStorage w polu klasy) i napraw przez <code>afterNextRender</code>.</li>
+            <li>Angular DevTools: signal graph, profiler, hydracja.</li>
+          </ol>
+          <p class="result">Rezultat: aplikacja wykorzystuje nowoczesne wzorce, efektywnie zarządza stanem i jest gotowa do wdrożenia produkcyjnego.</p>
+        </section>
+
+        <section class="title">
+          <img class="logo" height="120" src="../common/img/angular-logo.svg" alt="Angular" />
+          <h2>Dziękuję!</h2>
+          <p class="credits">Kolejny krok: Angular Architect (Advanced)</p>
+          <p style="font-size: 0.6em"><a href="../index.html#/3">Agenda</a></p>
+        </section>
+      </div>
+    </div>
+    <script src="../reveal.js-4.3.1/dist/reveal.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/zoom/zoom.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/notes/notes.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/search/search.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/highlight/highlight.js"></script>
+    <script src="../common/js/deck.js"></script>
+  </body>
+</html>
