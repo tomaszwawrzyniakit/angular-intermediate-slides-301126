@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <title>01 · Uruchomienie projektu w idei Modern Angular</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <link rel="icon" href="../common/img/favicon.ico" />
+    <link href="https://fonts.googleapis.com/css?family=Ubuntu:400,700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/dist/reveal.css" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/dist/theme/black.css" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/plugin/highlight/monokai.css" />
+    <link rel="stylesheet" href="../common/css/common.css" />
+  </head>
+  <body data-root="..">
+    <div class="reveal">
+      <div class="slides">
+        <section class="title">
+          <p class="tag">Moduł 01</p>
+          <h2>Uruchomienie projektu w idei Modern Angular</h2>
+          <p class="credits">Standalone · CLI · Routing · Struktura · Feature-based architecture</p>
+        </section>
+
+        <!-- ===================== Co nowego ===================== -->
+
+        <section>
+          <h2>Angular 17 → 22 w pigułce</h2>
+          <div class="timeline">
+            <div>
+              <h4>v17</h4>
+              <ul>
+                <li>control flow <code>@if</code> / <code>@for</code></li>
+                <li><code>@defer</code></li>
+                <li><code>input()</code>, <code>model()</code>, <code>output()</code>, signal queries</li>
+                <li>angular.dev</li>
+                <li>esbuild + Vite</li>
+              </ul>
+            </div>
+            <div>
+              <h4>v18–v19</h4>
+              <ul>
+                <li>zoneless (eksperymentalnie)</li>
+                <li><code>@let</code>, event replay</li>
+                <li>standalone domyślnie</li>
+                <li><code>linkedSignal()</code>, <code>resource()</code></li>
+                <li>incremental hydration</li>
+              </ul>
+            </div>
+            <div>
+              <h4>v20</h4>
+              <ul>
+                <li><code>effect()</code>, <code>linkedSignal()</code>, <code>toSignal()</code> stabilne</li>
+                <li><code>httpResource()</code></li>
+                <li>nowy style guide: <code>app.ts</code> zamiast <code>app.&#8203;component.ts</code></li>
+              </ul>
+            </div>
+            <div>
+              <h4>v21</h4>
+              <ul>
+                <li><strong>zoneless domyślnie</strong></li>
+                <li>Signal Forms (eksperymentalnie)</li>
+                <li>Angular Aria</li>
+                <li>Vitest jako test runner</li>
+              </ul>
+            </div>
+            <div>
+              <h4>v22</h4>
+              <ul>
+                <li><strong>Signal Forms stabilne</strong></li>
+                <li><code>OnPush</code> domyślnie</li>
+                <li><code>@Service()</code> dla singletonów</li>
+                <li><code>?.</code> zgodne z JavaScript (<code>undefined</code>)</li>
+                <li><code>HttpClient</code> na <code>fetch</code>, <code>strictTemplates</code> i incremental hydration domyślnie</li>
+                <li><code>resource()</code> / <code>httpResource()</code> stabilne</li>
+                <li>TypeScript 6</li>
+              </ul>
+            </div>
+          </div>
+          <aside class="notes">
+            Nie wchodzimy w szczegóły wersji. Ważny jest kierunek: Signals wszędzie, mniej zone.js,
+            mniej NgModule, mniej boilerplate'u.
+          </aside>
+        </section>
+
+        <section>
+          <h2>Nowy cykl wydań: 1 major rocznie</h2>
+          <div class="cols">
+            <div>
+              <ul style="font-size: 0.7em">
+                <li>do v22: major co 6 miesięcy</li>
+                <li><strong>od v22: major co 12 miesięcy</strong>, minor co ~8 tygodni</li>
+                <li>breaking changes tylko w majorach, minory kompatybilne wstecz</li>
+                <li>wsparcie majora: ~24 miesiące (12 active + 12 LTS)</li>
+                <li>deprecated API zostaje co najmniej jeden major (~12 miesięcy)</li>
+              </ul>
+            </div>
+            <div>
+              <table style="font-size: 0.55em">
+                <thead><tr><th>Wersja</th><th>Status (XI 2026)</th><th>Koniec wsparcia</th></tr></thead>
+                <tbody>
+                  <tr><td>v23</td><td>planowana ~VI 2027</td><td>&nbsp;</td></tr>
+                  <tr><td><strong>v22</strong></td><td>active (22.3)</td><td>~VI 2028</td></tr>
+                  <tr><td>v21</td><td>LTS</td><td>~VI 2027</td></tr>
+                  <tr><td>v20</td><td>bez wsparcia</td><td>28.11.2026</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <p style="font-size: 0.6em">Aktualny harmonogram: <code>angular.dev/reference/releases</code></p>
+          <aside class="notes">
+            Dla zespołów to dobra wiadomość: jedna duża aktualizacja rocznie, a nowe funkcje
+            nadal przychodzą w minorach. Kto siedzi na v20 lub starszym, nie dostaje już poprawek
+            bezpieczeństwa.
+          </aside>
+        </section>
+
+        <section>
+          <h2>Aktualizacja: ng update</h2>
+          <pre><code class="language-bash" data-trim data-line-numbers="1|3-4|6"><script type="text/template">
+ng update                                    # co można zaktualizować?
+
+# zawsze o jeden major naraz, np. 21 -> 22
+ng update @angular/core@22 @angular/cli@22
+
+# ng update uruchamia migracje (schematics) i zmienia kod za nas
+          </script></code></pre>
+          <p style="font-size: 0.65em">Co migracje do v22 robią automatycznie, żeby zachować stare zachowanie:</p>
+          <ul style="font-size: 0.6em">
+            <li>komponenty bez strategii dostają <code>ChangeDetectionStrategy.Eager</code> (nowy domyślny to <code>OnPush</code>)</li>
+            <li><code>provideHttpClient(withXhr())</code>, bo domyślny jest teraz <code>fetch</code></li>
+            <li><code>strictTemplates: false</code>, jeśli projekt go nie miał</li>
+            <li><code>$safeNavigationMigration(a?.b)</code> zachowuje stare <code>null</code> zamiast <code>undefined</code></li>
+            <li><code>withNoIncrementalHydration()</code>, jeśli aplikacja ma SSR</li>
+          </ul>
+          <p style="font-size: 0.6em">Ręcznie: router dziedziczy parametry domyślnie (<code>paramsInheritanceStrategy: 'always'</code>). Interaktywny przewodnik: <code>angular.dev/update-guide</code>.</p>
+          <aside class="notes">
+            Migracje dodają opt-outy, czyli kod po ng update działa jak przedtem. Usuwanie
+            Eager, withXhr czy $safeNavigationMigration to osobna, świadoma praca.
+          </aside>
+        </section>
+
+        <section>
+          <h2>Migracje do Modern Angular</h2>
+          <p style="font-size: 0.65em">Uruchamiane ręcznie, kiedy zespół jest gotowy, także na fragmencie projektu (<code>--path</code>):</p>
+          <pre><code class="language-bash" data-trim data-line-numbers="1-2|3-5|6-7|8-9|10"><script type="text/template">
+ng generate @angular/core:standalone
+ng generate @angular/core:control-flow
+ng generate @angular/core:signal-input-migration
+ng generate @angular/core:output-migration
+ng generate @angular/core:signal-queries-migration
+ng generate @angular/core:inject
+ng generate @angular/core:service               # @Injectable -> @Service
+ng generate @angular/core:route-lazy-loading
+ng generate @angular/core:cleanup-unused-imports
+ng g @schematics/angular:refactor-jasmine-vitest # testy Jasmine -> Vitest
+          </script></code></pre>
+          <p style="font-size: 0.6em">Lista: <code>angular.dev/reference/migrations</code>. Karma → Vitest: najpierw ręcznie builder <code>@angular/build:unit-test</code>, potem refaktor testów.</p>
+          <aside class="notes">
+            Kolejność, która dobrze się sprawdza: standalone, control flow, inject, potem sygnały
+            (inputs, outputs, queries). Po każdej migracji testy i commit.
+          </aside>
+        </section>
+
+        <section>
+          <h2>Czym jest „Modern Angular”?</h2>
+          <div class="cols">
+            <div class="box bad">
+              <p><strong>Kiedyś</strong></p>
+              <ul>
+                <li><code>NgModule</code> dla każdego feature'a</li>
+                <li><code>@Input()</code> / <code>@Output()</code> + <code>ngOnChanges</code></li>
+                <li><code>*ngIf</code>, <code>*ngFor</code>, <code>CommonModule</code></li>
+                <li>stan w <code>BehaviorSubject</code> + <code>async</code> pipe</li>
+                <li>zone.js „magicznie” wykrywa zmiany</li>
+                <li>DI przez konstruktor</li>
+              </ul>
+            </div>
+            <div class="box good">
+              <p><strong>Dziś</strong></p>
+              <ul>
+                <li>standalone components, lazy <code>loadComponent</code></li>
+                <li><code>input()</code>, <code>output()</code>, <code>model()</code></li>
+                <li><code>@if</code>, <code>@for</code>, <code>@switch</code>, <code>@defer</code></li>
+                <li><code>signal()</code>, <code>computed()</code>, <code>resource()</code></li>
+                <li>zoneless, sygnały informują, co odświeżyć</li>
+                <li><code>inject()</code></li>
+                <li>funkcyjne interceptory i guardy</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== CLI ===================== -->
+
+        <section>
+          <h2>Angular CLI: nowy projekt</h2>
+          <pre><code class="language-bash" data-trim data-line-numbers="1|3-4|6-8"><script type="text/template">
+npm install -g @angular/cli@22
+
+ng new opsboard --ssr --style=scss
+cd opsboard
+
+ng serve          # dev server (Vite + esbuild)
+ng test           # Vitest (@angular/build:unit-test)
+ng build          # build przeglądarka + serwer (SSR)
+          </script></code></pre>
+          <ul style="font-size: 0.7em">
+            <li>brak <code>NgModule</code>, brak <code>zone.js</code>, brak sufiksów <code>.component.ts</code></li>
+            <li>konfiguracja aplikacji w <code>app.config.ts</code>, routing w <code>app.routes.ts</code></li>
+            <li><code>ng generate component features/tickets/ticket-detail/ticket-detail</code> generuje <code>ticket-status.ts</code></li>
+          </ul>
+        </section>
+
+        <section>
+          <h2>Bootstrap aplikacji</h2>
+          <span class="file">src/main.ts</span>
+          <pre><code class="language-typescript" data-trim data-line-numbers><script type="text/template">
+import { bootstrapApplication } from '@angular/platform-browser';
+
+import { App } from './app/app';
+import { appConfig } from './app/app.config';
+
+bootstrapApplication(App, appConfig).catch((err) => console.error(err));
+          </script></code></pre>
+          <p style="font-size: 0.7em">Zamiast <code>platformBrowserDynamic().bootstrapModule(AppModule)</code> mamy jeden komponent i listę providerów.</p>
+        </section>
+
+        <section>
+          <h2>app.config.ts</h2>
+          <span class="file">src/app/app.config.ts</span>
+          <pre class="tall"><code class="language-typescript" data-trim data-line-numbers="1-3|4-6|7|8|9-15"><script type="text/template">
+// Zoneless jest domyślny od v21: brak zone.js i brak providera.
+export const appConfig: ApplicationConfig = {
+  providers: [
+    provideBrowserGlobalErrorListeners(),
+    // parametry trasy, query params i data trafiają do inputów komponentu
+    provideRouter(routes, withComponentInputBinding()),
+    provideHttpClient(), // domyślnie oparty o fetch
+    provideClientHydration(), // + incremental hydration, event replay, transfer cache
+    provideSignalFormsConfig({
+      classes: {
+        'is-invalid': ({ state }) => state().invalid() && state().touched(),
+        'is-valid': ({ state }) => state().valid() && state().touched(),
+      },
+    }),
+  ],
+};
+          </script></code></pre>
+          <p style="font-size: 0.65em">Wszystko to funkcje <code>provide*()</code> + <code>with*()</code>: tree-shakable, bez modułów.</p>
+        </section>
+
+        <!-- ===================== Standalone ===================== -->
+
+        <section>
+          <h2>Standalone Components</h2>
+          <span class="file">src/app/app.ts</span>
+          <pre class="tall small"><code class="language-typescript" data-trim data-line-numbers="3|7-11|13|14-16|20-25"><script type="text/template">
+@Component({
+  selector: 'app-root',
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, QuickSearch],
+  template: `
+    <nav class="navbar navbar-expand bg-body-tertiary border-bottom">
+      <ul class="navbar-nav">
+        @for (link of links; track link.path) {
+          <a class="nav-link" [routerLink]="link.path" routerLinkActive="active">
+            <i class="bi {{ link.icon }}"></i> {{ link.label }}
+          </a>
+        }
+      </ul>
+      <app-quick-search class="ms-auto" />
+    </nav>
+    <main class="container py-4">
+      <router-outlet />
+    </main>
+  `,
+})
+export class App {
+  protected readonly links = [
+    { path: '/dashboard', label: 'Dashboard', icon: 'bi-speedometer2' },
+    { path: '/tickets', label: 'Tickets', icon: 'bi-list-task' },
+    { path: '/tickets/new', label: 'New ticket', icon: 'bi-plus-circle' },
+  ];
+}
+          </script></code></pre>
+          <aside class="notes">Brak standalone: true (domyślne od v19) i brak OnPush (domyślne od v22).</aside>
+        </section>
+
+        <section>
+          <h2>Standalone:</h2>
+          <ul style="font-size: 0.8em">
+            <li>komponent sam deklaruje zależności w <code>imports: [...]</code></li>
+            <li>nie dodajemy <code>standalone: true</code>, to domyślne zachowanie</li>
+            <li>nie importujemy <code>CommonModule</code>, tylko to, czego używa szablon</li>
+            <li>małe komponenty: szablon inline, większe: osobny plik <code>.html</code></li>
+            <li><code>class</code> / <code>style</code> bindings zamiast <code>ngClass</code> / <code>ngStyle</code></li>
+            <li><code>host: {}</code> zamiast <code>@HostBinding</code> / <code>@HostListener</code></li>
+          </ul>
+          <div class="box warn" style="margin-top: 1em">
+            <p>Migracja istniejącego projektu: <code>ng generate @angular/core:standalone</code> i <code>ng generate @angular/core:control-flow</code></p>
+          </div>
+        </section>
+
+        <!-- ===================== Routing ===================== -->
+
+        <section>
+          <h2>Routing: lazy loading</h2>
+          <div class="cols">
+            <div>
+              <span class="file">app.routes.ts</span>
+              <pre><code class="language-typescript" data-trim data-line-numbers="2|3-7|8-12"><script type="text/template">
+export const routes: Routes = [
+  { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
+  {
+    path: 'dashboard',
+    title: 'Dashboard · OpsBoard',
+    loadComponent: () => import('./features/dashboard/dashboard'),
+  },
+  {
+    // feature ma własne trasy
+    path: 'tickets',
+    loadChildren: () => import('./features/tickets/tickets.routes'),
+  },
+  { path: '**', redirectTo: 'dashboard' },
+];
+              </script></code></pre>
+            </div>
+            <div>
+              <span class="file">features/tickets/tickets.routes.ts</span>
+              <pre><code class="language-typescript" data-trim data-line-numbers="1-2|4|5|6"><script type="text/template">
+// KOLEJNOŚĆ MA ZNACZENIE: "first match wins".
+// 'new' przed ':id', inaczej /tickets/new otworzy ticket o id "new".
+export default [
+  { path: '', title: 'Tickets · OpsBoard', loadComponent: () => import('./ticket-list/ticket-list') },
+  { path: 'new', title: 'New ticket · OpsBoard', loadComponent: () => import('./new-ticket/new-ticket') },
+  { path: ':id', title: 'Ticket · OpsBoard', loadComponent: () => import('./ticket-detail') },
+] satisfies Routes;
+              </script></code></pre>
+            </div>
+          </div>
+          <ul style="font-size: 0.6em">
+            <li><code>export default class</code> → <code>import('./ticket-list/ticket-list')</code> bez <code>.then(m =&gt; m.X)</code></li>
+            <li><code>title</code> ustawia tytuł karty przeglądarki</li>
+          </ul>
+          <aside class="notes">Pułapka na żywo: zamień kolejność new / :id i wejdź na /tickets/new. Test: tickets.routes.spec.ts.</aside>
+        </section>
+
+        <section>
+          <h2>Parametr routingu jako input()</h2>
+          <div class="cols">
+            <div class="box bad">
+              <p><strong>Kiedyś</strong></p>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+private route = inject(ActivatedRoute);
+
+id$ = this.route.paramMap.pipe(
+  map((p) => p.get('id')!),
+);
+              </script></code></pre>
+            </div>
+            <div class="box good">
+              <p><strong>Dziś</strong>: <code>withComponentInputBinding()</code></p>
+              <span class="file">features/tickets/ticket-detail/ticket-detail.ts</span>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+// :id z trasy trafia prosto do inputu
+readonly id = input.required<string>();
+
+protected readonly ticket = httpResource<Ticket>(
+  () => `/api/tickets/${this.id()}`,
+);
+              </script></code></pre>
+            </div>
+          </div>
+          <p style="font-size: 0.65em">Linki: <code>[routerLink]="['/tickets', t.id]"</code>, z kodu: <code>inject(Router).navigate(['/tickets', ticket.id])</code>.</p>
+        </section>
+
+        <section>
+          <h2>Funkcyjne guardy i nowoczesny routing</h2>
+          <span class="file">features/tickets/tickets.routes.ts</span>
+          <pre><code class="language-typescript" data-trim data-line-numbers="1-5|7-11"><script type="text/template">
+// Functional guard: a plain function (inject() works inside). Real use case: do not lose a
+// half-filled wizard when the user clicks another link.
+const confirmLeaveWizard: CanDeactivateFn<NewTicket> = (wizard) =>
+  !wizard.hasUnsavedChanges() || confirm('Discard the new ticket?');
+
+{
+  path: 'new',
+  loadComponent: () => import('./ticket-new/ticket-new'),
+  canDeactivate: [confirmLeaveWizard],
+},
+          </script></code></pre>
+          <pre class="small"><code class="language-typescript" data-trim><script type="text/template">
+canActivate: [() => inject(AuthService).isLoggedIn() || inject(Router).parseUrl('/login')],
+canMatch:    [() => inject(Features).enabled('beta')],      // otherwise try the next route
+redirectTo: ({ queryParams }) => queryParams['legacyId'] ? `/tickets/${queryParams['legacyId']}` : '/tickets',
+provideRouter(routes, withViewTransitions())                 // animated page changes
+          </script></code></pre>
+          <p style="font-size: 0.58em"><code>resolve</code> blokuje nawigację; zwykle lepszy <code>httpResource</code> + stan ładowania.</p>
+        </section>
+
+        <!-- ===================== Struktura ===================== -->
+
+        <section>
+          <h2>Struktura projektu: feature-based</h2>
+          <div class="cols">
+            <div>
+              <pre class="tall small"><code class="language-plaintext" data-trim><script type="text/template">
+src/
+├── server.ts
+├── server/ticket-api.ts
+└── app/
+    ├── app.ts
+    ├── app.config.ts
+    ├── app.routes.ts
+    ├── app.routes.server.ts
+    └── features/
+        ├── dashboard/
+        │   ├── dashboard.ts
+        │   └── status-chart.ts
+        └── tickets/
+            ├── tickets.routes.ts
+            ├── ticket.ts
+            ├── ticket-api.ts
+            ├── ticket-store.ts
+            ├── quick-search.ts
+            ├── status-filter.ts  ticket-status-badge.ts
+            ├── ticket-list
+            |    └── ticket-list.ts  ticket-row.ts
+            ├── ticket-detail
+            |    └── ticket-detail.ts  assignee-picker.ts
+            └── ticket-new/
+                ├── ticket-new.ts   ticket-form.ts
+                └── validators.ts   field-errors.ts
+              </script></code></pre>
+            </div>
+            <div style="font-size: 0.7em">
+              <ul>
+                <li>katalog = <strong>funkcja biznesowa</strong>, nie typ pliku (<s>components/</s>, <s>services/</s>)</li>
+                <li>feature = granica lazy loadingu, ma własne trasy</li>
+                <li>wspólne rzeczy dopiero gdy są naprawdę wspólne</li>
+                <li>nazwy plików bez sufiksów (style guide v20)</li>
+                <li>zero „na zapas”: repozytoria, fasady, mapery, adaptery</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2>Model domenowy</h2>
+          <span class="file">features/tickets/ticket.ts</span>
+          <pre><code class="language-typescript" data-trim><script type="text/template">
+export type TicketStatus = 'new' | 'progress' | 'done';
+export type TicketPriority = 'low' | 'medium' | 'high';
+
+export interface Ticket {
+  id: number;
+  title: string;
+  description: string;
+  status: TicketStatus;
+  priority: TicketPriority;
+  assignee?: string;
+}
+
+/** The on-call team – the people a ticket can be assigned to. */
+export const TEAM = ['Marta Kowalska', 'Tomasz Nowak', 'Anna Wiśniewska', 'Piotr Zieliński'];
+          </script></code></pre>
+          <ul style="font-size: 0.65em">
+            <li>jeden interfejs, bez duplikacji DTO / model domenowy</li>
+            <li>union types zamiast enumów: lepsze typowanie w szablonie (<code>@switch</code>)</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2>Ćwiczenie</h2>
+          <ol style="font-size: 0.75em">
+            <li>Uruchom <code>npm install</code> i <code>npm start</code>.</li>
+            <li>Dodaj lazy route <code>/dashboard</code> i feature <code>tickets</code> z <code>loadChildren</code>.</li>
+            <li>W <code>tickets</code> zdefiniuj kolejne lazy komponenty <code>TicketList</code>, <code>TicketDetail</code>, <code>TicketNew</code>.</li>
+            <li>Zbuduj shell: navbar z <code>@for</code> i <code>routerLinkActive</code>.</li>
+            <li>Szczegóły ticketu: <code>id = input.required()</code> + <code>withComponentInputBinding()</code>.</li>
+            <li>Zamień kolejność <code>new</code> / <code>:id</code> i zobacz, co się psuje.</li>
+          </ol>
+
+          <p class="result">Rezultat: nowoczesny szkielet aplikacji zgodny z aktualnymi rekomendacjami Angular.</p>
+          <p class="result">Przydatne: 
+            <ul style="font-size: 0.75em">
+              <li><a href="https://getbootstrap.com/docs/5.0/components/navbar/">https://getbootstrap.com/docs/5.0/components/navbar/</a></li>
+            </ul></p>
+        </section>
+
+        <section class="title">
+          <h2><a href="../index.html#/3">Agenda</a> · <a href="../02-signals/index.html">Moduł 02 →</a></h2>
+        </section>
+      </div>
+    </div>
+    <script src="../reveal.js-4.3.1/dist/reveal.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/zoom/zoom.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/notes/notes.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/search/search.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/highlight/highlight.js"></script>
+    <script src="../common/js/deck.js"></script>
+  </body>
+</html>
