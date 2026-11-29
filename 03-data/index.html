@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <title>03 · Dane i komunikacja z backendem</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <link rel="icon" href="../common/img/favicon.ico" />
+    <link href="https://fonts.googleapis.com/css?family=Ubuntu:400,700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/dist/reveal.css" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/dist/theme/black.css" />
+    <link rel="stylesheet" href="../reveal.js-4.3.1/plugin/highlight/monokai.css" />
+    <link rel="stylesheet" href="../common/css/common.css" />
+  </head>
+  <body data-root="..">
+    <div class="reveal">
+      <div class="slides">
+        <section class="title">
+          <p class="tag">Moduł 03</p>
+          <h2>Zarządzanie danymi i komunikacja z backendem</h2>
+          <p class="credits">HttpClient · RxJS · toSignal() · toObservable() · resource() · httpResource() · błędy i stany ładowania</p>
+        </section>
+
+        <!-- ===================== HttpClient ===================== -->
+
+        <section>
+          <h2>HttpClient i prawdziwe REST API</h2>
+          <div class="cols">
+            <div>
+              <span class="file">app.config.ts</span>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+provideHttpClient(), // fetch-based by default
+              </script></code></pre>
+              <span class="file">server.ts</span>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+app.use('/api', ticketApi); // Express od SSR
+              </script></code></pre>
+              <ul style="font-size: 0.58em">
+                <li>działa też w <code>ng serve</code>, wszystko widać w Network</li>
+                <li><code>q=boom</code> → 500 (demo błędu), <code>/tickets/999</code> → 404</li>
+                <li>tytuł z „test” → 422 (walidacja serwerowa)</li>
+                <li>v22: <code>fetch</code> domyślnie, <code>withFetch()</code> przestarzałe; <code>withXhr()</code> tylko dla upload progress</li>
+                <li><code>reportProgress</code> → <code>reportDownloadProgress</code> / <code>reportUploadProgress</code></li>
+              </ul>
+            </div>
+            <div>
+              <span class="file">server/ticket-api.ts</span>
+              <pre class="small"><code class="language-typescript" data-trim><script type="text/template">
+export const ticketApi = Router();
+ticketApi.use(json());
+
+// GET /api/tickets?q=pay  (q=boom simulates a server error)
+ticketApi.get('/tickets', async (req, res) => {
+  const q = String(req.query['q'] ?? '')
+    .trim().toLowerCase();
+  await delay(q ? 600 : 300);
+  if (q === 'boom') {
+    res.status(500).json({ message: 'Search index is down' });
+    return;
+  }
+  res.json(tickets.filter((t) =>
+    t.title.toLowerCase().includes(q)));
+});
+
+ticketApi.get('/tickets/:id', ...);    // 200 albo 404
+ticketApi.patch('/tickets/:id', ...);  // status, assignee
+ticketApi.post('/tickets', ...);       // 201 albo 422
+              </script></code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2>Signals czy RxJS?</h2>
+          <div class="cols">
+            <div class="box">
+              <p><strong>Signals</strong>: <em>stan</em> (wartość w danej chwili)</p>
+              <ul>
+                <li>stan komponentu, filtry, wybór</li>
+                <li>stan pochodny: <code>computed()</code></li>
+                <li>dane z backendu: <code>resource()</code> / <code>httpResource()</code></li>
+                <li>wszystko, co czyta szablon</li>
+              </ul>
+            </div>
+            <div class="box warn">
+              <p><strong>RxJS</strong>: <em>zdarzenia w czasie</em></p>
+              <ul>
+                <li><code>debounceTime</code>, <code>throttleTime</code></li>
+                <li>anulowanie: <code>switchMap</code></li>
+                <li>łączenie strumieni, retry, WebSocket</li>
+                <li>istniejące API oparte o Observable</li>
+              </ul>
+            </div>
+          </div>
+          <p style="font-size: 0.7em; margin-top: 1em">Most: <code>toSignal()</code> i <code>toObservable()</code> z <code>@angular/core/rxjs-interop</code>.</p>
+        </section>
+
+        <!-- ===================== search pipeline ===================== -->
+
+        <section>
+          <h2>Quick search: signal → RxJS → signal</h2>
+          <span class="file">features/tickets/quick-search.ts</span>
+          <pre class="tall"><code class="language-typescript" data-trim data-line-numbers="1-2|4-6|7-9|10-11|12-13|14-17|16|21"><script type="text/template">
+type SearchState =
+  { kind: 'idle' } | { kind: 'loading' } | { kind: 'done'; tickets: Ticket[] } | { kind: 'error' };
+
+protected readonly query = signal('');
+protected readonly state = toSignal(
+  toObservable(this.query).pipe(
+    map((q) => q.trim()),
+    debounceTime(300),       // wait until the user stops typing
+    distinctUntilChanged(),  // "pay" → "pay " → "pay" sends nothing new
+    // switchMap UNSUBSCRIBES from the previous request = HttpClient aborts it
+    switchMap((q) =>
+      q.length < 2
+        ? of<SearchState>({ kind: 'idle' })
+        : this.api.search(q).pipe(
+            map((tickets): SearchState => ({ kind: 'done', tickets })),
+            catchError(() => of<SearchState>({ kind: 'error' })),
+            startWith<SearchState>({ kind: 'loading' }),
+          ),
+    ),
+  ),
+  { initialValue: { kind: 'idle' } },
+);
+          </script></code></pre>
+          <aside class="notes">
+            Demo: pisz szybko → w Network żądania "(canceled)". Wpisz "boom" → 500, komunikat, a potem dalej szukaj: strumień żyje.
+          </aside>
+        </section>
+
+        <section>
+          <h2>Szablon: stan jako unia</h2>
+          <span class="file">features/tickets/quick-search.ts</span>
+          <pre><code class="language-html" data-trim data-line-numbers="1-2|4-7|8-10|11-18"><script type="text/template">
+@let s = state();
+@if (s.kind !== 'idle') {
+  <div class="dropdown-menu show w-100 mt-1" role="status">
+    @switch (s.kind) {
+      @case ('loading') {
+        <span class="dropdown-item-text"><span class="spinner-border spinner-border-sm"></span> Searching…</span>
+      }
+      @case ('error') {
+        <span class="dropdown-item-text text-danger">Search is unavailable, try again.</span>
+      }
+      @case ('done') {
+        @for (t of s.tickets; track t.id) {
+          <a class="dropdown-item text-truncate" [routerLink]="['/tickets', t.id]">#{{ t.id }} {{ t.title }}</a>
+        } @empty {
+          <span class="dropdown-item-text text-body-secondary">No results</span>
+        }
+      }
+    }
+  </div>
+}
+          </script></code></pre>
+          <p style="font-size: 0.6em">Po <code>@case ('done')</code> TypeScript wie, że <code>s.tickets</code> istnieje.</p>
+        </section>
+
+        <section>
+          <h2>Gdzie postawić catchError?</h2>
+          <div class="cols">
+            <div class="box bad">
+              <p><strong>Źle</strong>: na zewnątrz</p>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+toObservable(this.search).pipe(
+  switchMap((q) => this.api.search(q)),
+  catchError(() => of([])),
+)
+// po pierwszym błędzie strumień się kończy,
+// wyszukiwarka przestaje działać
+              </script></code></pre>
+            </div>
+            <div class="box good">
+              <p><strong>Dobrze</strong>: wewnątrz switchMap</p>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+toObservable(this.search).pipe(
+  switchMap((q) =>
+    this.api.search(q).pipe(catchError(() => of([]))),
+  ),
+)
+// błąd kończy tylko jedno zapytanie
+              </script></code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2>toSignal() i toObservable()</h2>
+          <div class="cols">
+            <div>
+              <h3>toSignal()</h3>
+              <ul style="font-size: 0.6em">
+                <li>subskrybuje od razu, odsubskrybuje przy zniszczeniu komponentu</li>
+                <li><code>{ initialValue }</code>, inaczej <code>undefined</code> do pierwszej emisji</li>
+                <li><code>{ requireSync: true }</code> dla strumieni synchronicznych</li>
+              </ul>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+const tickets = toSignal(this.api.search(''), {
+  initialValue: [],
+}); // Observable → Signal
+              </script></code></pre>
+            </div>
+            <div>
+              <h3>toObservable()</h3>
+              <ul style="font-size: 0.6em">
+                <li>emituje przez <code>effect()</code>, więc asynchronicznie</li>
+                <li>kilka szybkich zmian = jedna emisja</li>
+                <li>wymaga injection context (pole klasy, konstruktor)</li>
+              </ul>
+              <h3>takeUntilDestroyed()</h3>
+              <pre><code class="language-typescript" data-trim><script type="text/template">
+this.events$
+  .pipe(takeUntilDestroyed())
+  .subscribe((e) => this.log(e));
+              </script></code></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== resource ===================== -->
+
+        <section>
+          <h2>Resource Pattern</h2>
+          <div class="cols">
+            <div style="font-size: 0.7em">
+              <p>Asynchroniczne dane jako sygnały:</p>
+              <ul>
+                <li><code>params</code>: sygnały, od których zależy zapytanie</li>
+                <li><code>loader</code>: zwraca <code>Promise</code></li>
+                <li>zmiana <code>params</code> = anulowanie starego + nowe ładowanie</li>
+                <li><code>params</code> zwraca <code>undefined</code> = stan <code>idle</code></li>
+              </ul>
+            </div>
+            <div>
+              <table>
+                <thead><tr><th>API</th><th>Znaczenie</th></tr></thead>
+                <tbody>
+                  <tr><td><code>value()</code></td><td>dane (lub <code>undefined</code>)</td></tr>
+                  <tr><td><code>hasValue()</code></td><td>czy są dane</td></tr>
+                  <tr><td><code>isLoading()</code></td><td>trwa ładowanie</td></tr>
+                  <tr><td><code>error()</code></td><td>błąd ostatniego ładowania</td></tr>
+                  <tr><td><code>status()</code></td><td><code>idle | loading | reloading | resolved | error | local</code></td></tr>
+                  <tr><td><code>reload()</code></td><td>ponów zapytanie</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2>resource() i rxResource()</h2>
+          <span class="file">features/tickets/ticket-detail.ts (komentarz)</span>
+          <pre><code class="language-typescript" data-trim data-line-numbers="1-6|8-12"><script type="text/template">
+// The same "resource pattern" without HttpClient:
+readonly ticket = resource({
+  params: () => ({ id: this.id() }),          // reactive params; undefined = idle
+  loader: ({ params, abortSignal }) =>
+    fetch(`/api/tickets/${params.id}`, { signal: abortSignal }).then((r) => r.json()),
+});
+
+// With an Observable-based loader:
+readonly ticket = rxResource({
+  params: () => ({ id: this.id() }),
+  stream: ({ params }) => this.http.get<Ticket>(`/api/tickets/${params.id}`),
+});
+          </script></code></pre>
+          <p style="font-size: 0.6em"><code>resource()</code>: dowolny Promise · <code>rxResource()</code>: Observable · <code>httpResource()</code>: HttpClient z interceptorami i SSR transfer cache.</p>
+        </section>
+
+        <section>
+          <h2>httpResource(): HttpClient jako sygnał</h2>
+          <span class="file">features/tickets/ticket-detail.ts</span>
+          <pre><code class="language-typescript" data-trim data-line-numbers="1-2|4-6"><script type="text/template">
+// The `:id` route param as a signal input (withComponentInputBinding()).
+readonly id = input.required<string>();
+
+// Reactive request: when id() changes, the old request is aborted and a new one starts.
+// 404/500 → error(); reload() repeats the same request.
+protected readonly ticket = httpResource<Ticket>(() => `/api/tickets/${this.id()}`);
+          </script></code></pre>
+          <span class="file">features/tickets/ticket-store.ts</span>
+          <pre><code class="language-typescript" data-trim><script type="text/template">
+private readonly resource = httpResource<Ticket[]>(() => '/api/tickets', { defaultValue: [] });
+          </script></code></pre>
+          <ul style="font-size: 0.6em">
+            <li>do <strong>odczytu</strong>; zapisy (POST/PATCH) przez <code>HttpClient</code> w <code>TicketApi</code></li>
+            <li>opcje: <code>defaultValue</code>, <code>parse</code> (walidacja odpowiedzi), <code>equal</code></li>
+            <li class="accent">pułapka: w stanie błędu <code>value()</code> <strong>rzuca wyjątek</strong> (nawet z <code>defaultValue</code>), czytaj po <code>hasValue()</code></li>
+          </ul>
+        </section>
+
+        <section>
+          <h2>Zależne zasoby: chain() (v22)</h2>
+          <span class="file">features/tickets/ticket-detail.ts (rozszerzenie)</span>
+          <pre><code class="language-typescript" data-trim data-line-numbers="1|3-8"><script type="text/template">
+protected readonly ticket = httpResource<Ticket>(() => `/api/tickets/${this.id()}`);
+
+// Assignee profile: needs the ticket first.
+protected readonly assignee = httpResource<User>(({ chain }) => {
+  const name = chain(this.ticket)?.assignee; // ticket loading/error -> same status here
+  return name ? `/api/users/${name}` : undefined; // no assignee -> idle
+});
+          </script></code></pre>
+          <ul style="font-size: 0.6em">
+            <li><code>chain()</code> przenosi status: ticket <code>loading</code>/<code>error</code> → assignee też, loader nie rusza</li>
+            <li>zamiast ręcznego <code>if (ticket.hasValue())</code> w <code>params</code></li>
+            <li><code>debounced(this.query, 300)</code> (eksperymentalne) zwraca <code>Resource</code>: prosty debounce bez RxJS</li>
+            <li><code>resource({ ..., id: 'ticket-stats' })</code>: wynik z SSR trafia do klienta przez <code>TransferState</code>; nie dla danych konkretnego użytkownika</li>
+          </ul>
+          <aside class="notes">
+            Endpoint /api/users jest przykładowy, OpsBoard go nie ma. debounced() nie zastępuje
+            pipeline'u ze switchMap z quick search: tam chodzi też o anulowanie i błędy.
+          </aside>
+        </section>
+
+        <!-- ===================== loading / error ===================== -->
+
+        <section>
+          <h2>Loading i Error States w szablonie</h2>
+          <span class="file">features/tickets/ticket-detail.ts</span>
+          <pre class="tall"><code class="language-html" data-trim data-line-numbers="1-8|9-15|16-22"><script type="text/template">
+@if (ticket.error(); as error) {
+  <div class="alert alert-danger" role="alert">
+    <h1 class="h5">Ticket #{{ id() }} could not be loaded</h1>
+    <p class="mb-2">{{ error.message }}</p>
+    <button type="button" class="btn btn-sm btn-outline-danger" (click)="ticket.reload()">
+      Retry
+    </button>
+  </div>
+} @else if (ticket.hasValue()) {
+  @let t = ticket.value();
+  <div class="card">
+    <h1 class="h5 mb-0 me-auto">{{ t.title }}</h1>
+    <app-ticket-status-badge [status]="t.status" />
+  </div>
+} @else {
+  <div class="card placeholder-glow" aria-busy="true">
+    <div class="card-body">
+      <span class="placeholder col-6 mb-3"></span>
+      <span class="placeholder col-12"></span>
+    </div>
+  </div>
+}
+          </script></code></pre>
+          <aside class="notes">Demo: /tickets/999 → 404 → stan błędu → Retry.</aside>
+        </section>
+
+        <section>
+          <h2>Optymistyczna aktualizacja</h2>
+          <span class="file">features/tickets/ticket-detail.ts</span>
+          <pre><code class="language-typescript" data-trim data-line-numbers="2-3|4-5"><script type="text/template">
+protected assign(assignee: string | undefined): void {
+  // A resource's value is a WritableSignal: update this page at once…
+  this.ticket.value.update((t) => t && { ...t, assignee });
+  // …and let the store save it and keep the shared list in sync.
+  this.store.update(Number(this.id()), { assignee });
+}
+          </script></code></pre>
+          <span class="file">features/tickets/ticket-store.ts</span>
+          <pre><code class="language-typescript" data-trim><script type="text/template">
+/** Optimistic update: the UI changes at once; if the server says no, we re-fetch the truth. */
+update(id: number, changes: Partial<Pick<Ticket, 'status' | 'assignee'>>): void {
+  this.resource.value.update((list) => list.map((t) => (t.id === id ? { ...t, ...changes } : t)));
+  this.api.update(id, changes).subscribe({ error: () => this.reload() });
+}
+          </script></code></pre>
+        </section>
+
+        <section>
+          <h2>Error Handling: warstwy</h2>
+          <table>
+            <thead><tr><th>Gdzie</th><th>Co robi</th><th>Przykład w OpsBoard</th></tr></thead>
+            <tbody>
+              <tr><td>Resource</td><td>błąd jako stan: <code>error()</code> + <code>reload()</code></td><td>szczegóły ticketu, lista</td></tr>
+              <tr><td>RxJS</td><td><code>catchError</code> wewnątrz <code>switchMap</code></td><td>quick search (<code>boom</code>)</td></tr>
+              <tr><td>Store</td><td>rollback: <code>reload()</code> po błędzie PATCH</td><td>Start / Resolve, przypisanie</td></tr>
+              <tr><td>Formularz</td><td>422 → błąd na polu</td><td>tytuł z „test”</td></tr>
+              <tr><td>Szablon</td><td><code>@defer … @error</code></td><td>wykres na dashboardzie</td></tr>
+              <tr><td>Globalnie</td><td>nieobsłużone błędy</td><td><code>provideBrowserGlobalErrorListeners()</code></td></tr>
+            </tbody>
+          </table>
+          <div class="box warn" style="margin-top: 0.8em">
+            <p>Użytkownik zawsze widzi jeden z trzech stanów: <strong>loading</strong>, <strong>error</strong> (z akcją) albo <strong>dane / empty state</strong>.</p>
+          </div>
+        </section>
+
+        <section>
+          <h2>Ćwiczenie</h2>
+          <ol style="font-size: 0.75em">
+            <li>Quick search: <code>toObservable</code> → <code>debounceTime</code> → <code>switchMap</code> → <code>toSignal</code>.</li>
+            <li>Dodaj <code>catchError</code> wewnątrz <code>switchMap</code>, sprawdź z <code>boom</code>.</li>
+            <li>Szczegóły <code>/tickets/:id</code> na <code>httpResource()</code>: loading / error / Retry.</li>
+            <li>Modyfikacja statusu: optymistyczne <code>value.update()</code> + PATCH.</li>
+            <li>Sprawdź w Network anulowane requesty.</li>
+          </ol>
+          <p class="result">Rezultat: aplikacja pobiera, przetwarza i prezentuje dane z backendu.</p>
+
+          <p class="result">Przydatne: 
+            <ul style="font-size: 0.75em">
+              <li><a href="https://getbootstrap.com/docs/5.3/components/dropdowns/">https://getbootstrap.com/docs/5.3/components/dropdowns/</a></li>
+              <li><a href="https://getbootstrap.com/docs/5.3/components/card/">https://getbootstrap.com/docs/5.3/components/card/</a></li>
+              <li><a href="https://getbootstrap.com/docs/5.3/components/breadcrumb/">https://getbootstrap.com/docs/5.3/components/breadcrumb/</a></li>
+              <li><a href="https://getbootstrap.com/docs/5.3/components/alerts/">https://getbootstrap.com/docs/5.3/components/alerts/</a></li>
+            </ul>
+          </p>
+        </section>
+
+        <section class="title">
+          <h2><a href="../02-signals/index.html">← 02</a> · <a href="../index.html#/3">Agenda</a> · <a href="../04-signal-forms/index.html">04 →</a></h2>
+        </section>
+      </div>
+    </div>
+    <script src="../reveal.js-4.3.1/dist/reveal.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/zoom/zoom.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/notes/notes.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/search/search.js"></script>
+    <script src="../reveal.js-4.3.1/plugin/highlight/highlight.js"></script>
+    <script src="../common/js/deck.js"></script>
+  </body>
+</html>
